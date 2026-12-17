@@ -1,0 +1,44 @@
+name: CI
+
+# Type checks, lint, the test suite and both builds — on every push to develop/main and
+# every pull request. The deploy workflows don't wait for this (they run on the same push,
+# separately), so a red ✗ here is the signal that a change broke something.
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check (shared, frontend, backend — tests included)
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint --workspace frontend
+
+      - name: Tests
+        run: npm test
+
+      - name: Build the frontend
+        run: npm run build --workspace frontend
+
+      - name: Build the backend Lambda bundle
+        run: npm run build --workspace backend
