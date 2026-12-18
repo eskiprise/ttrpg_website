@@ -36,7 +36,7 @@ function Leaderboard({
         <ol className="mt-4 flex flex-col">
           {entries.map((entry, i) => (
             <li
-              key={entry.telegramUserId}
+              key={entry.telegramUserId ?? `${entry.displayName}-${i}`}
               className="flex items-baseline gap-3 border-b border-border py-2.5 last:border-b-0 last:pb-0"
             >
               <span className="w-5 font-numeric text-sm font-bold text-accent tabular-nums">

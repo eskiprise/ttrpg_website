@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import type { GameComment } from "@ttrpg-club/shared";
+import type { PublicGameComment } from "@ttrpg-club/shared";
 import { apiFetch } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 
 export function Comments({ pollId }: { pollId: string }) {
   const { t, i18n } = useTranslation();
   const { idToken } = useAuth();
-  const [comments, setComments] = useState<GameComment[] | null>(null);
+  const [comments, setComments] = useState<PublicGameComment[] | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
 
   function load() {
-    apiFetch<{ comments: GameComment[] }>(`/game-log/${pollId}/comments`)
+    apiFetch<{ comments: PublicGameComment[] }>(`/game-log/${pollId}/comments`)
       .then((data) => setComments(data.comments))
       .catch((err) => setError(err.message));
   }

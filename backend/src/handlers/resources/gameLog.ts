@@ -12,7 +12,7 @@ import {
 } from "@ttrpg-club/shared";
 import { ddb, Tables, scanAll } from "../../lib/dynamo.js";
 import { shouldAnonymizeFor } from "../../lib/settings.js";
-import { nicknameFor } from "../../lib/nicknames.js";
+import { getNicknamer } from "../../lib/nicknames.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { fetchVotesForPoll, summarize, type PollRecord } from "./telegramGames.js";
 import { getUser } from "../../lib/users.js";
@@ -203,14 +203,15 @@ export async function getGameLogDetail(event: APIGatewayProxyEventV2) {
 
   const votes = await fetchVotesForPoll(pollId);
   const anonymize = await shouldAnonymizeFor(event);
+  const nickname = anonymize ? await getNicknamer() : null;
 
   const summary = summarize(poll, votes, null);
   const voters: PublicGameVoter[] = votes
     .slice()
     .sort((a, b) => b.rating - a.rating)
     .map((v) => ({
-      displayName: anonymize
-        ? nicknameFor(String(v.telegramUserId))
+      displayName: nickname
+        ? nickname(v.telegramUserId)
         : formatTelegramDisplayName({ firstName: v.firstName, lastName: v.lastName, username: v.username }),
       rating: v.rating,
       answeredAt: v.answeredAt,

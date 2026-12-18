@@ -113,6 +113,12 @@ export interface GameComment {
   createdAt: string;
 }
 
+/**
+ * A comment as the API serves it. A logged-out visitor gets a nickname for `displayName`
+ * and no `userId` at all — the id would undo the anonymizing.
+ */
+export type PublicGameComment = Omit<GameComment, "userId"> & { userId?: string };
+
 export interface SiteSettings {
   anonymizeLoggedOutView: boolean;
 }
@@ -299,7 +305,8 @@ export interface TelegramFeedbackForGame {
 }
 
 export interface LeaderboardEntry {
-  telegramUserId: number;
+  /** Left out of a player entry shown to a logged-out visitor, who sees a nickname — the id would give the person away. */
+  telegramUserId?: number;
   displayName: string;
   count: number;
 }

@@ -55,14 +55,17 @@ describe("GET /game-log/{pollId}/comments", () => {
     expect((await list()).body.comments[0].displayName).toBe("Олена Коментатор");
   });
 
-  // KNOWN ISSUE (code review, 2026-12): the guest view swaps the name for a nickname but
-  // leaves `userId` — the author's Telegram id — in the response, which undoes the
-  // anonymizing (and the nickname is a plain hash of that id). Flip to plain `it` once
-  // the id is stripped.
-  it.fails("does not hand a guest the author's Telegram id", async () => {
+  it("does not hand a guest the author's Telegram id — it would undo the nickname", async () => {
     db.seed("game_comments", comment(POLL, "01A", { userId: "222" }));
     const res = await list();
     expect(res.body.comments[0]).not.toHaveProperty("userId");
+    expect(JSON.stringify(res.body)).not.toContain("222");
+  });
+
+  it("still gives a logged-in member the author's id", async () => {
+    db.seed("game_comments", comment(POLL, "01A", { userId: "222" }));
+    const res = await list(await tokenFor(300));
+    expect(res.body.comments[0].userId).toBe("222");
   });
 });
 

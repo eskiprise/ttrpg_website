@@ -155,13 +155,19 @@ describe("GET /statistics", () => {
       expect(fromLog.find(([rating]: [number]) => rating === 8)[1]).toBe(fromStats);
     });
 
-    // KNOWN ISSUE (code review, 2026-12), confirmed on production: the guest view swaps the
-    // name for a nickname but leaves `telegramUserId` next to it, which undoes the
-    // anonymizing. Flip to plain `it` once the id is stripped for guests.
-    it.fails("does not hand a guest a player's Telegram id", async () => {
+    it("does not hand a guest a player's Telegram id — it would undo the nickname", async () => {
       seedStats();
       const { s } = await stats();
-      for (const player of s.topPlayers) expect(player).not.toHaveProperty("telegramUserId");
+      expect(s.topPlayers.length).toBeGreaterThan(0);
+      for (const player of s.topPlayers) expect(Object.keys(player).sort()).toEqual(["count", "displayName"]);
+      expect(JSON.stringify(s.topPlayers)).not.toMatch(/501|502/);
+    });
+
+    it("still gives a logged-in member the ids, and game masters' ids to everyone (their pages are public)", async () => {
+      seedStats();
+      const member = (await stats({}, await tokenFor(300))).s;
+      expect(member.topPlayers.map((p) => p.telegramUserId)).toEqual([501, 502]);
+      expect((await stats()).s.topGameMasters.map((g) => g.telegramUserId).sort()).toEqual([111, 222]);
     });
   });
 });

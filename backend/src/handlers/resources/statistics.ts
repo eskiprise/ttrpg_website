@@ -11,7 +11,7 @@ import { Tables, scanAll } from "../../lib/dynamo.js";
 import { json } from "../../lib/response.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { shouldAnonymizeFor } from "../../lib/settings.js";
-import { nicknameFor } from "../../lib/nicknames.js";
+import { getNicknamer } from "../../lib/nicknames.js";
 import type { PollRecord, VoteRecord } from "./telegramGames.js";
 
 const LEADERBOARD_SIZE = 5;
@@ -70,7 +70,10 @@ function gamesPerMonth(polls: PollRecord[]): GameLogMonthlyCount[] {
     .sort((a, b) => a.month.localeCompare(b.month));
 }
 
-function topEntries(byUser: Map<number, Tally>): LeaderboardEntry[] {
+/** A leaderboard row before anonymizing: here the Telegram id is always known. */
+type KnownEntry = LeaderboardEntry & { telegramUserId: number };
+
+function topEntries(byUser: Map<number, Tally>): KnownEntry[] {
   return Array.from(byUser.values())
     .sort((a, b) => b.count - a.count)
     .slice(0, LEADERBOARD_SIZE)
@@ -194,8 +197,11 @@ export async function getClubStatistics(event: APIGatewayProxyEventV2) {
   // are not — a logged-out visitor sees the same generated nicknames the Game Log
   // uses, while a logged-in member sees real names.
   const anonymize = await shouldAnonymizeFor(event);
-  const topPlayers = topEntries(playersByUser).map((entry) =>
-    anonymize ? { ...entry, displayName: nicknameFor(String(entry.telegramUserId)) } : entry
+  const nickname = anonymize ? await getNicknamer() : null;
+  // A guest gets the nickname *instead of* the Telegram id, not next to it: with the id
+  // anyone could look the person up, and the nickname would hide nothing.
+  const topPlayers: LeaderboardEntry[] = topEntries(playersByUser).map(({ telegramUserId, ...entry }) =>
+    nickname ? { ...entry, displayName: nickname(telegramUserId) } : { telegramUserId, ...entry }
   );
 
   const statistics: ClubStatistics = {

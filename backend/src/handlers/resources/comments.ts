@@ -1,12 +1,12 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { ulid } from "ulid";
 import { DeleteCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import type { GameComment } from "@ttrpg-club/shared";
+import type { GameComment, PublicGameComment } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { requireAdmin, requireAuth } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { shouldAnonymizeFor } from "../../lib/settings.js";
-import { nicknameFor } from "../../lib/nicknames.js";
+import { getNicknamer } from "../../lib/nicknames.js";
 
 export async function listComments(
   event: APIGatewayProxyEventV2
@@ -24,11 +24,15 @@ export async function listComments(
     })
   );
   const comments = (result.Items ?? []) as GameComment[];
-  return json(200, {
-    comments: anonymize
-      ? comments.map((c) => ({ ...c, displayName: nicknameFor(c.userId) }))
-      : comments,
-  });
+  if (!anonymize) return json(200, { comments });
+
+  // A guest gets a nickname and no author id: the id (a Telegram user id) would undo it.
+  const nickname = await getNicknamer();
+  const anonymous: PublicGameComment[] = comments.map(({ userId, ...rest }) => ({
+    ...rest,
+    displayName: nickname(userId),
+  }));
+  return json(200, { comments: anonymous });
 }
 
 export async function postComment(
