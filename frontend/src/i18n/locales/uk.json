@@ -23,7 +23,15 @@
   "common": {
     "loading": "Завантаження…",
     "somethingWrong": "Щось пішло не так",
-    "cancel": "Скасувати"
+    "cancel": "Скасувати",
+    "networkError": "Немає зв'язку із сервером. Перевірте інтернет і спробуйте ще раз.",
+    "timeout": "Сервер не відповідає. Спробуйте ще раз за хвилину."
+  },
+  "crash": {
+    "title": "Щось пішло не так",
+    "body": "Сторінка не змогла завантажитись. Зазвичай допомагає оновити її.",
+    "reload": "Оновити сторінку",
+    "home": "На головну"
   },
   "notFound": {
     "title": "Сторінку не знайдено",
@@ -453,6 +461,9 @@
       "description": "Гра «{{title}}» у клубі настільних рольових ігор у Вінниці. Майстер гри: {{gm}}."
     },
     "statistics": { "title": "Статистика клубу — Dice & Adventures Club" },
-    "signup": { "title": "Приєднатися до клубу — Dice & Adventures Club" }
+    "signup": { "title": "Приєднатися до клубу — Dice & Adventures Club" },
+    "login": { "title": "Вхід — Dice & Adventures Club" },
+    "profile": { "title": "Мій профіль — Dice & Adventures Club" },
+    "admin": { "title": "Адміністрування — Dice & Adventures Club" }
   }
 }

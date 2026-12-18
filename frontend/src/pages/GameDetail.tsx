@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { PublicGameDetail, User } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { formatGameTitle } from "../lib/gameTitle";
 import { Comments } from "../components/Comments";
@@ -181,9 +181,14 @@ export function GameDetail() {
 
   useEffect(() => {
     if (!pollId) return;
-    apiFetch<{ game: PublicGameDetail }>(`/game-log/${pollId}`, { token: idToken })
+    const controller = new AbortController();
+    apiFetch<{ game: PublicGameDetail }>(`/game-log/${pollId}`, { token: idToken, signal: controller.signal })
       .then((data) => setGame(data.game))
-      .catch((err) => setError(err instanceof Error ? err.message : t("common.somethingWrong")));
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        setError(err instanceof Error ? err.message : t("common.somethingWrong"));
+      });
+    return () => controller.abort();
   }, [pollId, idToken, t]);
 
   return (

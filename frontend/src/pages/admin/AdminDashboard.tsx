@@ -15,6 +15,7 @@ import { ApiError, apiFetch } from "../../lib/api";
 import { uploadGameSystemCover, uploadMediaFile } from "../../lib/uploads";
 import { useAuth } from "../../auth/AuthContext";
 import { SystemCover } from "../../components/SystemCover";
+import { useSeo } from "../../hooks/useSeo";
 
 function useReload() {
   const [tick, setTick] = useState(0);
@@ -825,6 +826,7 @@ function GamesAdmin({ token, tick, reload }: { token: string | null; tick: numbe
 
 export function AdminDashboard() {
   const { t } = useTranslation();
+  useSeo({ title: t("seo.admin.title"), description: t("admin.title"), path: "/admin", noindex: true });
   const { idToken } = useAuth();
   const { tick, reload } = useReload();
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { GameSystem, GameSystemDetail as GameSystemDetailData } from "@ttrpg-club/shared";
-import { ApiError, apiFetch } from "../lib/api";
+import { ApiError, apiFetch, isAbortError } from "../lib/api";
 import { CLUB_TELEGRAM_URL } from "../lib/club";
 import { PageShell } from "../components/PageShell";
 import { StatTile } from "../components/StatTile";
@@ -71,13 +71,18 @@ export function GameSystemDetail() {
     setError(null);
     setNotFound(false);
     setShowAllGames(false);
-    apiFetch<GameSystemDetailData>(`/game-systems/${systemId}`)
+    // Leaving for another system cancels this request, so a slow answer for the one we
+    // left can't land on top of the one we're on.
+    const controller = new AbortController();
+    apiFetch<GameSystemDetailData>(`/game-systems/${systemId}`, { signal: controller.signal })
       .then(setData)
       .catch((err) => {
+        if (isAbortError(err)) return;
         const missing = err instanceof ApiError && err.status === 404;
         setNotFound(missing);
         setError(missing ? t("gameSystemDetail.notFound") : err.message);
       });
+    return () => controller.abort();
   }, [systemId, t]);
 
   // Reached by its id or a former slug: show the page at its current address instead,

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { Band } from "../components/Band";
+import { useSeo } from "../hooks/useSeo";
 import { CLUB_TELEGRAM_URL } from "../lib/club";
 
 declare global {
@@ -16,6 +17,7 @@ const BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME;
 
 export function Login() {
   const { t } = useTranslation();
+  useSeo({ title: t("seo.login.title"), description: t("login.intro"), path: "/login", noindex: true });
   const { loginWithTelegram, loginDev } = useAuth();
   const navigate = useNavigate();
   const widgetContainerRef = useRef<HTMLDivElement>(null);

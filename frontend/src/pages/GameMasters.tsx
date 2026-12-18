@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { PublicGameMaster } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { truncate } from "../lib/text";
 import { PageShell } from "../components/PageShell";
 import { useSeo } from "../hooks/useSeo";
@@ -18,9 +18,13 @@ export function GameMasters() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters")
+    const controller = new AbortController();
+    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters", { signal: controller.signal })
       .then((data) => setGms(data.gameMasters))
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err.message);
+      });
+    return () => controller.abort();
   }, []);
 
   return (

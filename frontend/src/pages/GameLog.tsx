@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   GameLogMonthlyCount,
@@ -7,7 +7,7 @@ import type {
   PublicGameMaster,
   TelegramGameSummary,
 } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { GamesPerMonthChart } from "../components/GamesPerMonthChart";
 import { PageShell } from "../components/PageShell";
@@ -37,16 +37,29 @@ export function GameLog() {
   const [systems, setSystems] = useState<GameSystemWithCount[]>([]);
 
   useEffect(() => {
-    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters")
+    const controller = new AbortController();
+    const ignoreAbort = (fallback: () => void) => (err: unknown) => {
+      if (!isAbortError(err)) fallback();
+    };
+    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters", { signal: controller.signal })
       .then((data) => setGameMasters(data.gameMasters))
-      .catch(() => setGameMasters([]));
-    apiFetch<GameSystemListResponse>("/game-systems")
+      .catch(ignoreAbort(() => setGameMasters([])));
+    apiFetch<GameSystemListResponse>("/game-systems", { signal: controller.signal })
       .then((data) => setSystems(data.systems))
-      .catch(() => setSystems([]));
+      .catch(ignoreAbort(() => setSystems([])));
+    return () => controller.abort();
   }, []);
+
+  // A new request (other filters, "load more") replaces the one still out: only the newest
+  // may show its result, so a slow answer for old filters can't land on top of new ones.
+  const latestLoad = useRef<AbortController | null>(null);
+  useEffect(() => () => latestLoad.current?.abort(), []);
 
   const load = useCallback(
     (offset: number, pageSize: number, replace: boolean) => {
+      latestLoad.current?.abort();
+      const controller = new AbortController();
+      latestLoad.current = controller;
       setLoading(true);
       const params = new URLSearchParams({
         limit: String(pageSize),
@@ -63,7 +76,7 @@ export function GameLog() {
       if (filters.maxScore) params.set("maxScore", filters.maxScore);
       apiFetch<{ games: TelegramGameSummary[]; hasMore: boolean; gamesPerMonth: GameLogMonthlyCount[] }>(
         `/game-log?${params}`,
-        { token: idToken }
+        { token: idToken, signal: controller.signal }
       )
         .then((data) => {
           setGames((prev) => (replace ? data.games : [...prev, ...data.games]));
@@ -71,8 +84,13 @@ export function GameLog() {
           setGamesPerMonth(data.gamesPerMonth);
           setError(null);
         })
-        .catch((err) => setError(err instanceof Error ? err.message : t("common.somethingWrong")))
-        .finally(() => setLoading(false));
+        .catch((err) => {
+          if (isAbortError(err)) return; // superseded by a newer request, which owns the spinner now
+          setError(err instanceof Error ? err.message : t("common.somethingWrong"));
+        })
+        .finally(() => {
+          if (latestLoad.current === controller) setLoading(false);
+        });
     },
     [idToken, t, sortBy, sortDir, filters]
   );

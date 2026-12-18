@@ -129,20 +129,19 @@ describe("pages that need an account", () => {
     expect(localStorage.getItem("ttrpg_session_token")).toBeNull();
   });
 
-  // KNOWN ISSUE (found while writing these tests, 2026-12): Login, Profile and the admin
-  // dashboard never call useSeo, so after a client-side navigation they keep the previous
-  // page's title (and canonical link). Flip to plain `it` once each sets its own.
-  it.fails("gives the login page a title of its own", async () => {
-    mockApi(quiet);
-    const view = await renderApp("/signup");
-    await screen.findByRole("heading", { level: 1, name: "Приєднатися до клубу" });
-    const signupTitle = document.title;
-    view.unmount();
+  it.each([
+    ["/login", /Увійдіть/, "Вхід — Dice & Adventures Club"],
+    ["/profile", null, "Мій профіль — Dice & Adventures Club"],
+  ])("%s has a title of its own, and stays out of search results", async (path, heading, title) => {
+    mockApi({ ...quiet, ...loginAs({ userId: "4242" }) });
+    // arrive from another page, as a visitor clicking through would — its title must not linger
+    document.title = "Приєднатися до клубу — Dice & Adventures Club";
+    await renderApp(path);
+    await screen.findByRole("heading", { level: 1, ...(heading ? { name: heading } : {}) });
 
-    mockApi(quiet);
-    await renderApp("/login");
-    await screen.findByRole("heading", { level: 1, name: /Увійдіть/ });
-    expect(document.title).not.toBe(signupTitle);
+    await waitFor(() => expect(document.title).toBe(title));
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+    expect(canonical()).toBe(`https://dnaclub.com.ua${path}`);
   });
 });
 

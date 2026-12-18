@@ -43,12 +43,25 @@ export function mockApi(routes: Record<string, Handler>): MockedApi {
     } catch {
       body = init?.body;
     }
-    const answer = typeof route === "function" ? await route({ url, init, body }) : route;
+    const answer = await abortable(
+      (async () => (typeof route === "function" ? await route({ url, init, body }) : route))(),
+      init?.signal
+    );
     if (answer instanceof Failure) return json(answer.status, answer.body);
     return json(200, answer);
   });
   vi.stubGlobal("fetch", fetchMock);
   return { fetch: fetchMock, requests: () => sent };
+}
+
+/** A promise that rejects with the signal's reason if it is aborted first — as the real fetch does. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    promise.then(resolve, reject);
+  });
 }
 
 export class Failure {

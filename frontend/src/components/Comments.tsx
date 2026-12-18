@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { PublicGameComment } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 
 export function Comments({ pollId }: { pollId: string }) {
@@ -13,13 +13,18 @@ export function Comments({ pollId }: { pollId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
 
-  function load() {
-    apiFetch<{ comments: PublicGameComment[] }>(`/game-log/${pollId}/comments`)
-      .then((data) => setComments(data.comments))
-      .catch((err) => setError(err.message));
-  }
+  // Bumped after a comment is posted, to fetch the list again.
+  const [reloads, setReloads] = useState(0);
 
-  useEffect(load, [pollId]);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch<{ comments: PublicGameComment[] }>(`/game-log/${pollId}/comments`, { signal: controller.signal })
+      .then((data) => setComments(data.comments))
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err.message);
+      });
+    return () => controller.abort();
+  }, [pollId, reloads]);
 
   async function submit() {
     if (!draft.trim()) return;
@@ -32,7 +37,7 @@ export function Comments({ pollId }: { pollId: string }) {
         body: { text: draft.trim() },
       });
       setDraft("");
-      load();
+      setReloads((n) => n + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.somethingWrong"));
     } finally {

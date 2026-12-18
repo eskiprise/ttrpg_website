@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 
 /**
@@ -12,19 +12,22 @@ import { vi } from "vitest";
  */
 export async function renderApp(path = "/") {
   vi.resetModules();
-  const [{ MemoryRouter, useLocation }, { default: App }, { AuthProvider }, { ThemeProvider }] = await Promise.all([
+  const [{ MemoryRouter, useLocation, useNavigate }, { default: App }, { AuthProvider }, { ThemeProvider }] = await Promise.all([
     import("react-router-dom"),
     import("../App"),
     import("../auth/AuthContext"),
     import("../theme/ThemeContext"),
   ]);
 
+  let go: (to: string) => void = () => undefined;
   function LocationProbe() {
     const { pathname } = useLocation();
+    const navigate = useNavigate();
+    go = (to) => navigate(to);
     return <span data-testid="location">{pathname}</span>;
   }
 
-  return render(
+  const view = render(
     <MemoryRouter initialEntries={[path]}>
       <ThemeProvider>
         <AuthProvider>
@@ -34,6 +37,8 @@ export async function renderApp(path = "/") {
       </ThemeProvider>
     </MemoryRouter>
   );
+  // Moves to another page as a click on a link would, without a server round trip.
+  return { ...view, navigate: (to: string) => act(() => go(to)) };
 }
 
 /** Pretends a member is logged in: a stored session token, accepted by GET /me. */

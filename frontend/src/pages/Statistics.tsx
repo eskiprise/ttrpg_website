@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type {
@@ -8,7 +8,7 @@ import type {
   LeaderboardEntry,
   PublicGameMaster,
 } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { formatGameTitle } from "../lib/gameTitle";
 import { Band } from "../components/Band";
 import { StatTile } from "../components/StatTile";
@@ -136,15 +136,28 @@ export function Statistics() {
   // The GM/system picklists don't depend on the current filters, so they're fetched
   // once — reusing the same public endpoints the "Майстри гри"/"Ігри" pages already use.
   useEffect(() => {
-    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters")
+    const controller = new AbortController();
+    const ignoreAbort = (fallback: () => void) => (err: unknown) => {
+      if (!isAbortError(err)) fallback();
+    };
+    apiFetch<{ gameMasters: PublicGameMaster[] }>("/game-masters", { signal: controller.signal })
       .then((data) => setGameMasters(data.gameMasters))
-      .catch(() => setGameMasters([]));
-    apiFetch<GameSystemListResponse>("/game-systems")
+      .catch(ignoreAbort(() => setGameMasters([])));
+    apiFetch<GameSystemListResponse>("/game-systems", { signal: controller.signal })
       .then((data) => setSystems(data.systems))
-      .catch(() => setSystems([]));
+      .catch(ignoreAbort(() => setSystems([])));
+    return () => controller.abort();
   }, []);
 
+  // Applying filters again while the last request is still out replaces it: only the
+  // newest request may show its result, however the answers arrive.
+  const latestLoad = useRef<AbortController | null>(null);
+  useEffect(() => () => latestLoad.current?.abort(), []);
+
   async function load(filters: GameFilterValues) {
+    latestLoad.current?.abort();
+    const controller = new AbortController();
+    latestLoad.current = controller;
     setBusy(true);
     setError(null);
     try {
@@ -156,14 +169,15 @@ export function Statistics() {
       if (filters.minScore) params.set("minScore", filters.minScore);
       if (filters.maxScore) params.set("maxScore", filters.maxScore);
       const query = params.toString();
-      const data = await apiFetch<{ statistics: ClubStatistics }>(
-        `/statistics${query ? `?${query}` : ""}`
-      );
+      const data = await apiFetch<{ statistics: ClubStatistics }>(`/statistics${query ? `?${query}` : ""}`, {
+        signal: controller.signal,
+      });
       setStats(data.statistics);
     } catch (err) {
+      if (isAbortError(err)) return; // superseded by a newer request, which owns the spinner now
       setError(err instanceof Error ? err.message : t("common.somethingWrong"));
     } finally {
-      setBusy(false);
+      if (latestLoad.current === controller) setBusy(false);
     }
   }
 
