@@ -17,6 +17,18 @@ describe("apiFetch", () => {
     expect(api.fetch.mock.calls[0][1].headers).toMatchObject({ "Content-Type": "application/json" });
   });
 
+  it("describes a body when there is one, and sends no Content-Type when there is not", async () => {
+    const api = mockApi({ "GET /game-systems": {}, "DELETE /admin/media/x": {}, "POST /signup": {} });
+    await apiFetch("/game-systems");
+    await apiFetch("/admin/media/x", { method: "DELETE" });
+    await apiFetch("/signup", { method: "POST", body: {} });
+    // A GET with this header is a "non-simple" CORS request: the browser asks the API's
+    // permission with an extra OPTIONS round trip first, every time (the API's max-age is 0).
+    expect(api.fetch.mock.calls[0][1].headers).not.toHaveProperty("Content-Type");
+    expect(api.fetch.mock.calls[1][1].headers).not.toHaveProperty("Content-Type");
+    expect(api.fetch.mock.calls[2][1].headers).toMatchObject({ "Content-Type": "application/json" });
+  });
+
   it("sends the session token as a Bearer header — and no header without one", async () => {
     const api = mockApi({ "GET /me": {} });
     await apiFetch("/me", { token: "abc" });

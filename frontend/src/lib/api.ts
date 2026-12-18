@@ -78,7 +78,12 @@ function withTimeout(caller?: AbortSignal): { signal: AbortSignal; done: () => v
 }
 
 async function request<T>(path: string, options: RequestOptions): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  // Content-Type only when there is a body to describe. Sent on a plain GET it makes the
+  // request "non-simple" to the browser, which then asks the API's permission first with a
+  // separate OPTIONS request (the API's CORS max-age is 0, so every time) — doubling the
+  // round trips of every page a logged-out visitor opens.
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
