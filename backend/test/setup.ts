@@ -10,6 +10,7 @@ Object.assign(process.env, {
   TELEGRAM_CLUB_CHAT_ID_PARAM: "/ttrpg_club/test/telegram_club_chat_id",
   MINI_APP_DEEP_LINK: "https://t.me/testbot/app",
   AVATAR_BUCKET: "test-avatars",
+  AVATAR_CDN_BASE_URL: "https://cdn.test",
   // Presigning an S3 URL is pure computation, but the SDK still wants credentials to sign with.
   AWS_REGION: "eu-west-2",
   AWS_ACCESS_KEY_ID: "test",

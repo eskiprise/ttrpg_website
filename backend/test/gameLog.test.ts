@@ -367,6 +367,14 @@ describe("PATCH /admin/game-log/{pollId} — fix a title or a GM", () => {
     expect((await patch({ gmUserId: "404" }, await adminToken())).status).toBe(404);
   });
 
+  it("is a 400, not a crash, for a title or GM id of the wrong type", async () => {
+    db.seed("rating_polls", poll("p1"));
+    const token = await adminToken();
+    expect((await patch({ questionText: 5 }, token)).status).toBe(400);
+    expect((await patch({ gmUserId: 222 }, token)).status).toBe(400);
+    expect((await patch({ gmUserId: ["222"] }, token)).status).toBe(400);
+  });
+
   it("leaves the votes alone", async () => {
     db.seed("rating_polls", poll("p1"));
     db.seed("rating_votes", vote("p1", 501, 8));

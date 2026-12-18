@@ -212,6 +212,20 @@ describe("POST /admin/game-systems", () => {
   });
 });
 
+describe("admin input that is not text", () => {
+  it("is a 400 for a name or description that is not a string, and a name over 100 characters", async () => {
+    const token = await adminToken();
+    expect((await create({ name: 123 }, token)).status).toBe(400);
+    expect((await create({ name: "A", description: 5 }, token)).status).toBe(400);
+    expect((await create({ name: "я".repeat(101) }, token)).status).toBe(400);
+    expect((await create({ name: "я".repeat(100) }, token)).status).toBe(201);
+    expect((await create({ name: "B", description: "я".repeat(5001) }, token)).status).toBe(400);
+    db.seed("game_systems", system(DND, "D&D"));
+    expect((await patch(DND, { name: 5 }, token)).status).toBe(400);
+    expect((await patch(DND, { description: { a: 1 } }, token)).status).toBe(400);
+  });
+});
+
 describe("PATCH /admin/game-systems/{systemId}", () => {
   it("is for admins only and 404s an unknown system", async () => {
     db.seed("game_systems", system(DND, "D&D"));

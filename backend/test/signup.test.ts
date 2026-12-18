@@ -53,11 +53,43 @@ describe("POST /signup", () => {
     expect(res.body.error).toBe("Invalid phone number");
   });
 
-  // KNOWN ISSUE (code review, 2026-12): nothing caps field lengths, and every stored row
-  // fires a Telegram message to the admins (DynamoDB stream → notify_new_signup).
-  // Flip to plain `it` when limits are added.
-  it.fails("caps the length of every field", async () => {
-    const res = await submit({ firstName: "я".repeat(5000), telegramOrViberContact: "@ira" });
-    expect(res.status).toBe(400);
+  describe("field limits — every stored row also pings the admins on Telegram", () => {
+    const ok = { firstName: "Іра", telegramOrViberContact: "@ira" };
+
+    it.each([
+      ["firstName", 100],
+      ["lastName", 100],
+      ["telegramOrViberContact", 100],
+    ])("%s: %i characters are fine, one more is not", async (field, limit) => {
+      expect((await submit({ ...ok, [field]: "я".repeat(limit) })).status).toBe(201);
+      const tooLong = await submit({ ...ok, [field]: "я".repeat(limit + 1) });
+      expect(tooLong.status).toBe(400);
+      expect(tooLong.body.error).toBe(`${field} must be at most ${limit} characters`);
+    });
+
+    it("phone: 40 characters are fine, 41 are not", async () => {
+      const phone = (length: number) => "1234567890".padEnd(length, "-"); // ten digits, then separators
+      expect((await submit({ firstName: "Іра", phone: phone(40) })).status).toBe(201);
+      const tooLong = await submit({ firstName: "Іра", phone: phone(41) });
+      expect(tooLong.status).toBe(400);
+      expect(tooLong.body.error).toBe("phone must be at most 40 characters");
+    });
+
+    it("counts a field's length after trimming, so padding does not count", async () => {
+      expect((await submit({ ...ok, firstName: `  ${"я".repeat(100)}  ` })).status).toBe(201);
+    });
+
+    it.each(["firstName", "lastName", "telegramOrViberContact", "phone"])("%s must be text, whatever else a client sends", async (field) => {
+      for (const wrong of [123, true, ["a"], { a: 1 }]) {
+        const res = await submit({ ...ok, [field]: wrong });
+        expect(res.status, `${field}=${JSON.stringify(wrong)}`).toBe(400);
+        expect(res.body.error).toBe(`${field} must be a string`);
+      }
+    });
+
+    it("stores nothing for a rejected request", async () => {
+      await submit({ firstName: "я".repeat(5000), telegramOrViberContact: "@ira" });
+      expect(db.rows("signup_requests")).toEqual([]);
+    });
   });
 });

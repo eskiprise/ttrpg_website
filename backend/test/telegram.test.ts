@@ -500,3 +500,34 @@ describe("POST /telegram/polls — start a rating poll from the Mini App", () =>
     expect((await call("POST /telegram/polls", { body: { initData: "x=1&hash=00", systemId: DND, sessionName: "Шахти" } })).status).toBe(401);
   });
 });
+
+describe("Mini App input limits and types", () => {
+  const FEEDBACK = { pollId: "p1", adventureRating: 8, tableRating: 9, gmRating: 10, selfRating: 7 };
+  const submit = (over: Record<string, unknown> = {}) => mini("POST /telegram/feedback", { ...FEEDBACK, ...over });
+
+  it("feedback text: 2000 characters are fine, 2001 are not (the GM receives it as one Telegram message)", async () => {
+    db.seed("rating_votes", vote("p1", 4242, 8));
+    expect((await submit({ feedbackText: "я".repeat(2001) })).status).toBe(400);
+    expect(db.rows("feedback")).toEqual([]);
+    expect((await submit({ feedbackText: "я".repeat(2000) })).status).toBe(201);
+  });
+
+  it("feedback text and poll id must be text, not something that would blow up in the database", async () => {
+    db.seed("rating_votes", vote("p1", 4242, 8));
+    for (const wrong of [123, true, ["a"], { a: 1 }]) {
+      expect((await submit({ feedbackText: wrong })).status, `feedbackText=${JSON.stringify(wrong)}`).toBe(400);
+      expect((await submit({ pollId: wrong })).status, `pollId=${JSON.stringify(wrong)}`).toBe(400);
+      expect((await mini("POST /telegram/feedback/eligibility", { pollId: wrong })).status).toBe(400);
+    }
+  });
+
+  it("session name and system id must be text too", async () => {
+    db.seed("game_systems", system("d1feef98-99be-492e-b522-cda9665fde93", "D&D"));
+    telegram.addMember(ME.id);
+    for (const wrong of [123, true, ["a"], { a: 1 }]) {
+      expect((await mini("POST /telegram/polls", { systemId: "d1feef98-99be-492e-b522-cda9665fde93", sessionName: wrong })).status).toBe(400);
+      expect((await mini("POST /telegram/polls", { systemId: wrong, sessionName: "Шахти" })).status).toBe(400);
+    }
+    expect(telegram.callsTo("sendPoll")).toEqual([]);
+  });
+});

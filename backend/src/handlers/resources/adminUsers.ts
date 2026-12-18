@@ -4,6 +4,7 @@ import type { Role, User } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { requireAdmin } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 import { getUser } from "../../lib/users.js";
 
 const VALID_ROLES: Role[] = ["player", "dm", "admin"];
@@ -19,7 +20,7 @@ export async function updateUserRoles(event: APIGatewayProxyEventV2) {
   const userId = event.pathParameters?.userId;
   if (!userId) throw new HttpError(400, "Missing userId");
 
-  const body = JSON.parse(event.body ?? "{}") as { roles?: string[] };
+  const body = parseJsonBody(event) as { roles?: string[] };
   if (!Array.isArray(body.roles) || body.roles.some((r) => !VALID_ROLES.includes(r as Role))) {
     throw new HttpError(400, `roles must be a subset of ${VALID_ROLES.join(", ")}`);
   }

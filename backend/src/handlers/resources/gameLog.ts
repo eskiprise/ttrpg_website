@@ -18,6 +18,7 @@ import { fetchVotesForPoll, summarize, type PollRecord } from "./telegramGames.j
 import { getUser } from "../../lib/users.js";
 import { requireAdmin } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
+import { optionalText, parseJsonBody } from "../../lib/request.js";
 
 /**
  * The public site's Game Log — every session from every player, unlike the Telegram
@@ -241,7 +242,7 @@ export async function updateGame(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
   const pollId = event.pathParameters?.pollId;
   if (!pollId) throw new HttpError(400, "Missing pollId");
-  const body = JSON.parse(event.body ?? "{}") as UpdateGameInput;
+  const body = parseJsonBody(event) as UpdateGameInput;
 
   const existing = (
     await ddb.send(new GetCommand({ TableName: Tables.telegramRatingPolls(), Key: { pollId } }))
@@ -250,12 +251,16 @@ export async function updateGame(event: APIGatewayProxyEventV2) {
 
   const poll: PollRecord = { ...existing };
 
-  if (body.questionText !== undefined) {
-    const title = body.questionText.trim().slice(0, MAX_TITLE_LENGTH);
+  const questionText = optionalText(body.questionText, "questionText", 5000);
+  if (questionText !== undefined) {
+    const title = questionText.slice(0, MAX_TITLE_LENGTH);
     if (!title) throw new HttpError(400, "questionText cannot be empty");
     poll.questionText = title;
   }
 
+  if (body.gmUserId !== undefined && body.gmUserId !== null && typeof body.gmUserId !== "string") {
+    throw new HttpError(400, "gmUserId must be a user id or null");
+  }
   if (body.gmUserId !== undefined) {
     if (body.gmUserId === null) {
       delete poll.creatorUserId;

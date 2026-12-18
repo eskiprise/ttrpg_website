@@ -4,6 +4,7 @@ import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { User } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 import {
   formatTelegramDisplayName,
   verifyTelegramLoginWidget,
@@ -62,7 +63,7 @@ async function assertMayLogIn(telegramUser: TelegramLoginWidgetUser): Promise<vo
 }
 
 export async function loginWithTelegram(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as Record<string, unknown>;
+  const body = parseJsonBody(event) as Record<string, unknown>;
   const telegramUser = await verifyTelegramLoginWidget(body);
   if (!telegramUser) throw new HttpError(401, "Invalid Telegram login payload");
 
@@ -82,7 +83,7 @@ export async function devLogin(event: APIGatewayProxyEventV2) {
   const configuredSecret = process.env.DEV_LOGIN_SECRET;
   if (!configuredSecret) throw new HttpError(404, "Not found");
 
-  const body = JSON.parse(event.body ?? "{}") as {
+  const body = parseJsonBody(event) as {
     secret?: string;
     id?: number;
     firstName?: string;

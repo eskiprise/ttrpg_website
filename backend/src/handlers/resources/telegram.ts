@@ -22,9 +22,12 @@ import {
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
+import { optionalText, parseJsonBody, requiredText } from "../../lib/request.js";
 import type { PollRecord } from "./telegramGames.js";
 
 const RECENT_RATINGS_LIMIT = 10;
+/** The GM gets this as a Telegram DM, which is capped at 4096 characters including our own framing. */
+const MAX_FEEDBACK_TEXT_LENGTH = 2000;
 
 interface PlayerLevelRow {
   level?: number;
@@ -50,7 +53,7 @@ async function getPlayerLevelRow(telegramUserId: number): Promise<Required<Playe
 }
 
 export async function getTelegramStats(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as { initData?: string };
+  const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
 
   const user = await verifyTelegramInitData(body.initData);
@@ -119,6 +122,9 @@ export async function getTelegramStats(event: APIGatewayProxyEventV2) {
   return json(200, { stats });
 }
 
+/** Poll ids are short Telegram ids; this only stops a client sending something absurd as a key. */
+const MAX_ID_LENGTH = 100;
+
 function isValidRating(value: unknown): value is number {
   return typeof value === "number" && value >= POLL_RATING_MIN && value <= POLL_RATING_MAX;
 }
@@ -158,16 +164,16 @@ async function hasSubmittedFeedback(pollId: string, telegramUserId: number): Pro
  * of a form they'll be rejected from on submit.
  */
 export async function getTelegramFeedbackEligibility(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as Partial<TelegramFeedbackEligibilityRequest>;
+  const body = parseJsonBody(event) as Partial<TelegramFeedbackEligibilityRequest>;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  if (!body.pollId) throw new HttpError(400, "pollId is required");
+  const pollId = requiredText(body.pollId, "pollId", MAX_ID_LENGTH);
 
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
 
   const [eligible, alreadySubmitted] = await Promise.all([
-    hasVotedOnPoll(body.pollId, user.id),
-    hasSubmittedFeedback(body.pollId, user.id),
+    hasVotedOnPoll(pollId, user.id),
+    hasSubmittedFeedback(pollId, user.id),
   ]);
   const eligibility: TelegramFeedbackEligibility = { eligible, alreadySubmitted };
   return json(200, { eligibility });
@@ -181,9 +187,10 @@ export async function getTelegramFeedbackEligibility(event: APIGatewayProxyEvent
  * DMs the GM, revealing the submitter's identity only if they opted in).
  */
 export async function postTelegramFeedback(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as Partial<TelegramFeedbackSubmission>;
+  const body = parseJsonBody(event) as Partial<TelegramFeedbackSubmission>;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  if (!body.pollId) throw new HttpError(400, "pollId is required");
+  const pollId = requiredText(body.pollId, "pollId", MAX_ID_LENGTH);
+  const feedbackText = optionalText(body.feedbackText, "feedbackText", MAX_FEEDBACK_TEXT_LENGTH) ?? "";
   if (
     !isValidRating(body.adventureRating) ||
     !isValidRating(body.tableRating) ||
@@ -196,10 +203,10 @@ export async function postTelegramFeedback(event: APIGatewayProxyEventV2) {
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
 
-  if (!(await hasVotedOnPoll(body.pollId, user.id))) {
+  if (!(await hasVotedOnPoll(pollId, user.id))) {
     throw new HttpError(403, "You must vote on this session before leaving extended feedback");
   }
-  if (await hasSubmittedFeedback(body.pollId, user.id)) {
+  if (await hasSubmittedFeedback(pollId, user.id)) {
     throw new HttpError(409, "You have already submitted feedback for this session");
   }
 
@@ -207,7 +214,7 @@ export async function postTelegramFeedback(event: APIGatewayProxyEventV2) {
     new PutCommand({
       TableName: Tables.telegramFeedback(),
       Item: {
-        pollId: body.pollId,
+        pollId,
         feedbackId: ulid(),
         telegramUserId: user.id,
         submitterFirstName: user.firstName,
@@ -218,7 +225,7 @@ export async function postTelegramFeedback(event: APIGatewayProxyEventV2) {
         tableRating: body.tableRating,
         gmRating: body.gmRating,
         selfRating: body.selfRating,
-        feedbackText: body.feedbackText?.trim() ?? "",
+        feedbackText,
         submittedAt: new Date().toISOString(),
       },
     })
@@ -249,7 +256,7 @@ interface FeedbackRecord {
  * is only included when they opted in via revealIdentity at submit time.
  */
 export async function getMyFeedback(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as { initData?: string };
+  const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
@@ -314,7 +321,7 @@ export async function getMyFeedback(event: APIGatewayProxyEventV2) {
  * (which ids are unlocked) and telegram_player_level (progress toward a locked one).
  */
 export async function getTelegramAchievements(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as { initData?: string };
+  const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
 
   const user = await verifyTelegramInitData(body.initData);

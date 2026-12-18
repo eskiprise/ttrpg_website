@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { User } from "@ttrpg-club/shared";
 import { user } from "./data";
 import { call, tokenFor, useBackendFakes } from "./harness";
@@ -51,17 +51,103 @@ describe("PATCH /me/profile", () => {
     expect(db.row("users", { userId: String(ME) })).toEqual(JSON.parse(JSON.stringify(before)));
   });
 
-  // KNOWN ISSUES (code review, 2026-12). Flip each to plain `it` once it's validated.
-  it.fails("limits how long a bio can be", async () => {
-    db.seed("users", user(ME));
-    const res = await patch({ bio: "а".repeat(100_000) }, await tokenFor(ME));
-    expect(res.status).toBe(400);
+  describe("limits", () => {
+    it("takes a bio of 2000 characters and refuses 2001", async () => {
+      db.seed("users", user(ME));
+      const token = await tokenFor(ME);
+      expect((await patch({ bio: "а".repeat(2000) }, token)).status).toBe(200);
+      const tooLong = await patch({ bio: "а".repeat(2001) }, token);
+      expect(tooLong.status).toBe(400);
+      expect(tooLong.body.error).toBe("bio must be at most 2000 characters");
+      expect(db.row<User>("users", { userId: String(ME) })?.bio).toHaveLength(2000);
+    });
+
+    it("takes a contact of 100 characters and refuses 101", async () => {
+      db.seed("users", user(ME));
+      const token = await tokenFor(ME);
+      expect((await patch({ telegramOrViberContact: "я".repeat(100) }, token)).status).toBe(200);
+      expect((await patch({ telegramOrViberContact: "я".repeat(101) }, token)).status).toBe(400);
+    });
+
+    it("clears a bio when it is sent empty", async () => {
+      db.seed("users", user(ME, { bio: "Стара" }));
+      await patch({ bio: "" }, await tokenFor(ME));
+      expect(db.row<User>("users", { userId: String(ME) })?.bio).toBe("");
+    });
+
+    it.each(["bio", "telegramOrViberContact", "profilePictureUrl"])("%s must be text", async (field) => {
+      db.seed("users", user(ME));
+      for (const wrong of [123, true, ["a"], { a: 1 }]) {
+        const res = await patch({ [field]: wrong }, await tokenFor(ME));
+        expect(res.status, `${field}=${JSON.stringify(wrong)}`).toBe(400);
+      }
+    });
   });
 
-  it.fails("only accepts a profile picture from the club's own image CDN", async () => {
-    db.seed("users", user(ME));
-    const res = await patch({ profilePictureUrl: "https://tracker.example/pixel.gif" }, await tokenFor(ME));
-    expect(res.status).toBe(400);
+  describe("profile picture — shown on public pages, so it has to be one the site uploaded", () => {
+    const UUID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    const own = (ext = "png") => `https://cdn.test/avatars/${ME}/${UUID}.${ext}`;
+    const set = async (profilePictureUrl: string) => patch({ profilePictureUrl }, await tokenFor(ME));
+    const stored = () => db.row<User>("users", { userId: String(ME) })?.profilePictureUrl;
+
+    it.each(["jpg", "png", "webp"])("accepts the member's own upload (%s)", async (ext) => {
+      db.seed("users", user(ME));
+      expect((await set(own(ext))).status).toBe(200);
+      expect(stored()).toBe(own(ext));
+    });
+
+    it("accepts the picture it already has — saving again is not a change", async () => {
+      db.seed("users", user(ME, { profilePictureUrl: "https://t.me/i/userpic/320/abc.jpg" })); // from the Telegram login
+      expect((await set("https://t.me/i/userpic/320/abc.jpg")).status).toBe(200);
+    });
+
+    it("removes the picture when sent empty", async () => {
+      db.seed("users", user(ME, { profilePictureUrl: own() }));
+      expect((await set("")).status).toBe(200);
+      expect(stored()).toBeUndefined();
+    });
+
+    it.each([
+      ["another site", "https://tracker.example/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["a lookalike host", "https://cdn.test.evil.example/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["credentials in front of the host", "https://cdn.test@evil.example/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["plain http", "http://cdn.test/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["someone else's folder", "https://cdn.test/avatars/7777/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"], // same id length as ME, so only the folder differs
+      ["a system cover", "https://cdn.test/systems/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["a path that climbs out", "https://cdn.test/avatars/4242/../../x/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png"],
+      ["an SVG", "https://cdn.test/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.svg"],
+      ["a made-up file name", "https://cdn.test/avatars/4242/pixel.png"],
+      ["a tracking query string", "https://cdn.test/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png?uid=1"],
+      ["a fragment", "https://cdn.test/avatars/4242/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.png#x"],
+      ["not a URL", "not a url"],
+      ["a javascript: URL", "javascript:alert(1)"],
+      ["a data: URL", "data:image/png;base64,AAAA"],
+    ])("refuses %s", async (_label, url) => {
+      db.seed("users", user(ME));
+      const res = await set(url);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("profilePictureUrl must be a picture uploaded through the site");
+      expect(stored()).toBeUndefined();
+    });
+
+    it("refuses an address over 500 characters", async () => {
+      db.seed("users", user(ME));
+      expect((await set(`${own()}?${"a".repeat(500)}`)).status).toBe(400);
+    });
+
+    it("does not check the host until AVATAR_CDN_BASE_URL is configured — but still the https and the path", async () => {
+      vi.stubEnv("AVATAR_CDN_BASE_URL", "");
+      db.seed("users", user(ME));
+      expect((await set(`https://d123.cloudfront.net/avatars/${ME}/${UUID}.png`)).status).toBe(200);
+      expect((await set(`https://d123.cloudfront.net/other/${UUID}.png`)).status).toBe(400);
+      expect((await set(`http://d123.cloudfront.net/avatars/${ME}/${UUID}.png`)).status).toBe(400);
+    });
+
+    it("copes with a trailing slash on AVATAR_CDN_BASE_URL", async () => {
+      vi.stubEnv("AVATAR_CDN_BASE_URL", "https://cdn.test/");
+      db.seed("users", user(ME));
+      expect((await set(own())).status).toBe(200);
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { GameComment } from "@ttrpg-club/shared";
 import { comment, poll } from "./data";
 import { adminToken, call, tokenFor, useBackendFakes } from "./harness";
@@ -73,6 +73,8 @@ describe("POST /game-log/{pollId}/comments", () => {
   const post = (body: unknown, token?: string) =>
     call("POST /game-log/{pollId}/comments", { params: { pollId: POLL }, body, token });
 
+  beforeEach(() => db.seed("rating_polls", poll(POLL)));
+
   it("requires a login", async () => {
     expect((await post({ text: "Привіт" })).status).toBe(401);
     expect(db.rows("game_comments")).toEqual([]);
@@ -104,16 +106,26 @@ describe("POST /game-log/{pollId}/comments", () => {
     expect((await post({ text: "а".repeat(2001) }, token)).status).toBe(400);
   });
 
-  // KNOWN ISSUE (code review, 2026-12): comments are accepted for any pollId, existing or
-  // not, which lets a logged-in user write junk rows. Flip to plain `it` once checked.
-  it.fails("refuses a comment on a game that does not exist", async () => {
-    const res = await post({ text: "Привіт" }, await tokenFor(222));
+  it("refuses a comment on a game that does not exist, and stores nothing", async () => {
+    const res = await call("POST /game-log/{pollId}/comments", {
+      params: { pollId: "made-up" },
+      body: { text: "Привіт" },
+      token: await tokenFor(222),
+    });
     expect(res.status).toBe(404);
+    expect(res.body.error).toBe("Game not found");
+    expect(db.rows("game_comments")).toEqual([]);
   });
 
-  it("works on a game that exists", async () => {
-    db.seed("rating_polls", poll(POLL));
-    expect((await post({ text: "Привіт" }, await tokenFor(222))).status).toBe(201);
+  it("says the text is wrong before it looks the game up", async () => {
+    const res = await call("POST /game-log/{pollId}/comments", { params: { pollId: "made-up" }, body: { text: " " }, token: await tokenFor(222) });
+    expect(res.status).toBe(400);
+  });
+
+  it.each([123, true, ["a"], { a: 1 }])("rejects text that is not a string: %j", async (text) => {
+    const res = await post({ text }, await tokenFor(222));
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("text must be a string");
   });
 });
 
