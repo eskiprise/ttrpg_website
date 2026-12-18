@@ -102,6 +102,27 @@ describe("signup requests", () => {
   });
 });
 
+describe("GET /me — the site settings an admin's dashboard needs", () => {
+  it("tells an admin the current anonymize setting — on by default, off once switched off", async () => {
+    db.seed("users", user(999));
+    const token = await adminToken();
+    expect((await call("GET /me", { token })).body.settings).toEqual({ anonymizeLoggedOutView: true });
+
+    await call("PATCH /admin/settings/anonymize-toggle", { body: { anonymizeLoggedOutView: false }, token });
+    expect((await call("GET /me", { token })).body.settings).toEqual({ anonymizeLoggedOutView: false });
+
+    await call("PATCH /admin/settings/anonymize-toggle", { body: { anonymizeLoggedOutView: true }, token });
+    expect((await call("GET /me", { token })).body.settings).toEqual({ anonymizeLoggedOutView: true });
+  });
+
+  it("keeps the settings to itself for everyone else", async () => {
+    db.seed("users", user(300));
+    const res = await call("GET /me", { token: await tokenFor(300) });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("settings");
+  });
+});
+
 describe("PATCH /admin/settings/anonymize-toggle", () => {
   const toggle = (body: unknown, token?: string) => call("PATCH /admin/settings/anonymize-toggle", { body, token });
 

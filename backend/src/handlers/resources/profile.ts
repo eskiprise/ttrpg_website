@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { requireAuth } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { optionalText, parseJsonBody } from "../../lib/request.js";
+import { getSettings } from "../../lib/settings.js";
 import { getUser, updateUser } from "../../lib/users.js";
 import { presignImageUpload } from "../../lib/uploads.js";
 
@@ -52,7 +53,10 @@ export async function getMyProfile(
 ) {
   const auth = await requireAuth(event);
   const user = await getUser(auth.userId);
-  return json(200, { user, isAdmin: auth.isAdmin });
+  // The dashboard's switches need to show what is set right now. They ride along here, for
+  // admins only: a new route would need API Gateway changes before the page could use it.
+  const settings = auth.isAdmin ? await getSettings() : undefined;
+  return json(200, { user, isAdmin: auth.isAdmin, ...(settings && { settings }) });
 }
 
 export async function updateMyProfile(
