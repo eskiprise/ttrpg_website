@@ -62,6 +62,14 @@ describe("GET /game-log/{pollId}/comments", () => {
     expect(JSON.stringify(res.body)).not.toContain("222");
   });
 
+  it("does not hand a guest the id either when the admin has turned anonymizing off — only the names are public then", async () => {
+    db.seed("settings", { pk: "SETTINGS", anonymizeLoggedOutView: false });
+    db.seed("game_comments", comment(POLL, "01A", { userId: "222", displayName: "Олена Коментатор" }));
+    const res = await list();
+    expect(res.body.comments[0].displayName).toBe("Олена Коментатор");
+    expect(res.body.comments[0]).not.toHaveProperty("userId");
+  });
+
   it("still gives a logged-in member the author's id", async () => {
     db.seed("game_comments", comment(POLL, "01A", { userId: "222" }));
     const res = await list(await tokenFor(300));

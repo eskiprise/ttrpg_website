@@ -163,6 +163,14 @@ describe("GET /statistics", () => {
       expect(JSON.stringify(s.topPlayers)).not.toMatch(/501|502/);
     });
 
+    it("does not hand a guest the ids either when anonymizing is off — the names may be public, the ids are for members", async () => {
+      seedStats();
+      await call("PATCH /admin/settings/anonymize-toggle", { body: { anonymizeLoggedOutView: false }, token: await adminToken() });
+      const { s } = await stats();
+      expect(s.topPlayers.map((p) => p.displayName)).toEqual(["Олена Перша", "Іван Другий"]);
+      for (const player of s.topPlayers) expect(player).not.toHaveProperty("telegramUserId");
+    });
+
     it("still gives a logged-in member the ids, and game masters' ids to everyone (their pages are public)", async () => {
       seedStats();
       const member = (await stats({}, await tokenFor(300))).s;

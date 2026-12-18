@@ -10,7 +10,7 @@ import type {
 import { Tables, scanAll } from "../../lib/dynamo.js";
 import { json } from "../../lib/response.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
-import { shouldAnonymizeFor } from "../../lib/settings.js";
+import { viewerFor } from "../../lib/settings.js";
 import { getNicknamer } from "../../lib/nicknames.js";
 import type { PollRecord, VoteRecord } from "./telegramGames.js";
 
@@ -196,13 +196,15 @@ export async function getClubStatistics(event: APIGatewayProxyEventV2) {
   // Game masters are public-facing club staff, so their names always show. Players
   // are not — a logged-out visitor sees the same generated nicknames the Game Log
   // uses, while a logged-in member sees real names.
-  const anonymize = await shouldAnonymizeFor(event);
+  const { anonymize, loggedIn } = await viewerFor(event);
   const nickname = anonymize ? await getNicknamer() : null;
-  // A guest gets the nickname *instead of* the Telegram id, not next to it: with the id
-  // anyone could look the person up, and the nickname would hide nothing.
-  const topPlayers: LeaderboardEntry[] = topEntries(playersByUser).map(({ telegramUserId, ...entry }) =>
-    nickname ? { ...entry, displayName: nickname(telegramUserId) } : { telegramUserId, ...entry }
-  );
+  // A guest never gets the Telegram id. With anonymizing on they get the nickname
+  // *instead of* it, not next to it: with the id anyone could look the person up, and the
+  // nickname would hide nothing.
+  const topPlayers: LeaderboardEntry[] = topEntries(playersByUser).map(({ telegramUserId, ...entry }) => {
+    const shown = nickname ? { ...entry, displayName: nickname(telegramUserId) } : entry;
+    return loggedIn ? { telegramUserId, ...shown } : shown;
+  });
 
   const statistics: ClubStatistics = {
     from,

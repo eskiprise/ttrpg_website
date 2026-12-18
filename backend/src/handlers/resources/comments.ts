@@ -6,7 +6,7 @@ import { ddb, Tables } from "../../lib/dynamo.js";
 import { requireAdmin, requireAuth } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody, requiredText } from "../../lib/request.js";
-import { shouldAnonymizeFor } from "../../lib/settings.js";
+import { viewerFor } from "../../lib/settings.js";
 import { getNicknamer } from "../../lib/nicknames.js";
 
 const MAX_COMMENT_LENGTH = 2000;
@@ -17,7 +17,7 @@ export async function listComments(
   const pollId = event.pathParameters?.pollId;
   if (!pollId) throw new HttpError(400, "Missing pollId");
 
-  const anonymize = await shouldAnonymizeFor(event);
+  const { anonymize, loggedIn } = await viewerFor(event);
   const result = await ddb.send(
     new QueryCommand({
       TableName: Tables.gameComments(),
@@ -27,15 +27,16 @@ export async function listComments(
     })
   );
   const comments = (result.Items ?? []) as GameComment[];
-  if (!anonymize) return json(200, { comments });
+  if (loggedIn) return json(200, { comments });
 
-  // A guest gets a nickname and no author id: the id (a Telegram user id) would undo it.
-  const nickname = await getNicknamer();
-  const anonymous: PublicGameComment[] = comments.map(({ userId, ...rest }) => ({
+  // A guest never gets the author's id (a Telegram user id) — and if the names are being
+  // anonymized, the nickname replaces the name, which the id would give away.
+  const nickname = anonymize ? await getNicknamer() : null;
+  const forGuest: PublicGameComment[] = comments.map(({ userId, ...rest }) => ({
     ...rest,
-    displayName: nickname(userId),
+    displayName: nickname ? nickname(userId) : rest.displayName,
   }));
-  return json(200, { comments: anonymous });
+  return json(200, { comments: forGuest });
 }
 
 export async function postComment(
