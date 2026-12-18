@@ -32,7 +32,7 @@ describe("ErrorBoundary", () => {
     expect(alert).toHaveTextContent("Щось пішло не так");
     expect(alert).toHaveTextContent("Зазвичай допомагає оновити її");
     expect(screen.getByRole("button", { name: "Оновити сторінку" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "На головну" }).closest("a")).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "На головну" })).toHaveAttribute("href", "/");
   });
 
   it("logs the error, so it isn't lost", () => {

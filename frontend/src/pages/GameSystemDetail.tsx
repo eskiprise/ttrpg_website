@@ -170,10 +170,13 @@ export function GameSystemDetail() {
             <p className="mt-3 max-w-[52ch] text-band-ink-muted">
               {t("gameSystemDetail.ctaBody", { address: t("home.factWhereValue") })}
             </p>
-            <a href={CLUB_TELEGRAM_URL} target="_blank" rel="noreferrer" className="mt-6 inline-block hover:no-underline">
-              <button type="button" className="bg-band-accent text-band hover:bg-band-ink">
-                {t("home.ctaPrimary")}
-              </button>
+            <a
+              href={CLUB_TELEGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="button mt-6 bg-band-accent text-band hover:bg-band-ink"
+            >
+              {t("home.ctaPrimary")}
             </a>
           </section>
         </>

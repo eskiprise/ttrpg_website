@@ -45,10 +45,8 @@ export class ErrorBoundary extends Component<Props, State> {
               {i18n.t("crash.reload")}
             </button>
             {/* A plain link, not <Link>: it is the way out when the router itself is what broke. */}
-            <a href="/" className="inline-block hover:no-underline">
-              <button type="button" className="secondary">
-                {i18n.t("crash.home")}
-              </button>
+            <a href="/" className="button secondary">
+              {i18n.t("crash.home")}
             </a>
           </div>
         </div>

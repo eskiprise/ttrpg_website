@@ -53,6 +53,18 @@ describe("the public pages", () => {
     expect(document.querySelector('meta[name="robots"]')).toBeNull();
   });
 
+  it.each([...pages.map(([path]) => path), "/nope", "/game-systems/dnd"])(
+    "%s never puts a link, button or form control inside another — the keyboard would stop twice there",
+    async (path) => {
+      mockApi({ ...quiet, "GET /game-systems/dnd": { system: { systemId: "d", slug: "dnd", name: "D&D", description: "", displayIndex: 0, aliases: [], sessionCount: 1 }, averageScore: null, gameMasters: [], games: [] } });
+      await renderApp(path);
+      await screen.findByRole("heading", { level: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(document.querySelectorAll("a a, a button, button a, button button, a input, button input, a select")).toHaveLength(0);
+    }
+  );
+
   it("gives every page a different title", async () => {
     const titles = new Set<string>();
     for (const [path] of pages) {
@@ -72,7 +84,7 @@ describe("an address the site does not have", () => {
     await renderApp("/isl_dienay.php");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Сторінку не знайдено" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "На головну" }).closest("a")).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "На головну" })).toHaveAttribute("href", "/");
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex");
     expect(document.title.length).toBeLessThanOrEqual(60);
   });

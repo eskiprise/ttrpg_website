@@ -17,8 +17,8 @@ export function NotFound() {
     <PageShell>
       <h1 className="page-title">{t("notFound.title")}</h1>
       <p className="mt-4 text-lg text-ink-muted">{t("notFound.body")}</p>
-      <Link to="/" className="mt-8 inline-block hover:no-underline">
-        <button type="button">{t("notFound.home")}</button>
+      <Link to="/" className="button mt-8">
+        {t("notFound.home")}
       </Link>
     </PageShell>
   );

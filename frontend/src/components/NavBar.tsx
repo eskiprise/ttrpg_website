@@ -112,11 +112,9 @@ export function NavBar() {
           href={CLUB_TELEGRAM_URL}
           target="_blank"
           rel="noreferrer"
-          className="ml-auto flex-shrink-0 hover:no-underline lg:order-last lg:ml-0"
+          className="button ml-auto flex-shrink-0 text-sm whitespace-nowrap max-[360px]:px-3 lg:order-last lg:ml-0"
         >
-          <button type="button" className="text-sm whitespace-nowrap max-[360px]:px-3">
-            {t("nav.joinCta")}
-          </button>
+          {t("nav.joinCta")}
         </a>
 
         <details ref={mobileMenuRef} className="relative flex-shrink-0 lg:hidden">
