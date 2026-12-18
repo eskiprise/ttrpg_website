@@ -7,6 +7,12 @@ on:
       - "frontend/**"
       - "shared/**"
       - ".github/workflows/deploy-frontend.yml"
+  # Every night, redeploy main as it is. The prerendered pages and the sitemap are
+  # snapshots of the club's data at build time — new games, ratings and game masters —
+  # and nothing else refreshes them between code changes. (Scheduled runs use the default
+  # branch, so this is the production site; the dev site refreshes whenever it is deployed.)
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -45,6 +51,10 @@ jobs:
           # frontend/scripts/prerender.mjs (postbuild): saves every sitemap page as static
           # HTML under dist/_pre/, rendered in the runner's preinstalled Chrome.
           PRERENDER: "1"
+          # The nightly run has nothing new to ship, so if any page can't be rendered (the
+          # API down at 03:17) it fails and leaves yesterday's pages — rather than uploading
+          # a site in which those pages have fallen back to the empty SPA shell.
+          PRERENDER_STRICT: ${{ github.event_name == 'schedule' && '1' || '' }}
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -54,18 +64,26 @@ jobs:
 
       # Two passes, so each kind of file gets the cache lifetime it can afford:
       # - assets/: every file name carries a content hash and never changes, so browsers
-      #   keep it for a year. No --delete: a visitor still on the previous version loads
-      #   its lazy chunks (admin, Mini App) by their old names after this deploy.
+      #   keep it for a year. Copied, not synced, so every file of this build is written
+      #   again and gets a fresh timestamp — that is what lets the prune step below tell
+      #   "in use" from "old". No --delete here: a visitor still on the previous version
+      #   loads its lazy chunks (admin, Mini App) by their old names after this deploy.
       # - everything else (HTML, prerendered pages, robots/sitemap, public/ images):
       #   browsers revalidate on every visit (a cheap 304), CloudFront keeps it a day —
       #   the invalidation below clears it on each deploy.
       - name: Sync to S3
         run: |
-          aws s3 sync frontend/dist/assets "s3://${{ vars.FRONTEND_BUCKET }}/assets" \
+          aws s3 cp frontend/dist/assets "s3://${{ vars.FRONTEND_BUCKET }}/assets" --recursive \
             --cache-control "public,max-age=31536000,immutable"
           aws s3 sync frontend/dist "s3://${{ vars.FRONTEND_BUCKET }}" --delete \
             --exclude "assets/*" \
             --cache-control "public,max-age=0,s-maxage=86400,must-revalidate"
+
+      # Old builds' files are kept for a month (see above), then removed. Housekeeping:
+      # it must not fail a deploy that has already gone out.
+      - name: Remove build files older than 30 days
+        continue-on-error: true
+        run: node frontend/scripts/prune-assets.mjs "${{ vars.FRONTEND_BUCKET }}" --days 30 --apply
 
       - name: Invalidate CloudFront cache
         run: |
