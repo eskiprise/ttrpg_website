@@ -19,7 +19,7 @@ import { getClubChatId, isClubChatMember } from "../../lib/telegramBot.js";
  * a later login must never clobber a bio the user wrote or an avatar they uploaded,
  * even if their Telegram name/photo changed since.
  */
-async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser) {
+async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser, options: { dev?: boolean } = {}) {
   const userId = String(telegramUser.id);
   const existing = await ddb.send(
     new GetCommand({ TableName: Tables.users(), Key: { userId } })
@@ -44,7 +44,7 @@ async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser) {
     lastName: user.lastName || undefined,
     username: telegramUser.username,
   });
-  const token = await signSession(userId, displayName);
+  const token = await signSession(userId, displayName, options);
   return { token, user };
 }
 
@@ -102,11 +102,14 @@ export async function devLogin(event: APIGatewayProxyEventV2) {
     throw new HttpError(400, "id and firstName are required");
   }
 
-  const { token, user } = await loginOrCreateUser({
-    id: body.id,
-    firstName: body.firstName,
-    lastName: body.lastName,
-    username: body.username,
-  });
+  const { token, user } = await loginOrCreateUser(
+    {
+      id: body.id,
+      firstName: body.firstName,
+      lastName: body.lastName,
+      username: body.username,
+    },
+    { dev: true } // a dev user isn't in the club chat, so the session must not be re-checked against it
+  );
   return json(200, { token, user, isAdmin: isAdminId(user.userId) });
 }

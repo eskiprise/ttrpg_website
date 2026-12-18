@@ -1,6 +1,7 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { HttpError } from "./response.js";
 import { verifySession } from "./session.js";
+import { getClubChatId, isClubChatMember } from "./telegramBot.js";
 
 export interface AuthContext {
   userId: string; // Telegram user id, as a string — the `users` table partition key
@@ -19,6 +20,37 @@ const ADMIN_TELEGRAM_IDS = new Set(
 /** Exported so login handlers (which mint a session rather than verify one) can report isAdmin without duplicating the allowlist parsing. */
 export function isAdminId(userId: string): boolean {
   return ADMIN_TELEGRAM_IDS.has(userId);
+}
+
+/**
+ * A session is good for 30 days, but the site's logged-in view (real names, comments) is
+ * for people who are in the club chat — and leaving the chat shouldn't leave that open for
+ * a month. So membership is looked up again, at most this often per member.
+ */
+const MEMBERSHIP_RECHECK_MS = 10 * 60 * 1000;
+/** If Telegram can't be asked, the session is kept (a Telegram outage must not log everyone out) — and Telegram is left alone for this long. */
+const MEMBERSHIP_RETRY_MS = 60 * 1000;
+
+const membershipChecks = new Map<string, { member: boolean; until: number }>();
+
+/** For tests: forget what was looked up. */
+export function resetMembershipCache(): void {
+  membershipChecks.clear();
+}
+
+async function isStillInClubChat(userId: string): Promise<boolean> {
+  const known = membershipChecks.get(userId);
+  if (known && known.until > Date.now()) return known.member;
+
+  try {
+    const member = await isClubChatMember(await getClubChatId(), Number(userId));
+    membershipChecks.set(userId, { member, until: Date.now() + MEMBERSHIP_RECHECK_MS });
+    return member;
+  } catch (err) {
+    console.error(`Could not re-check chat membership of ${userId}; keeping their session`, err);
+    membershipChecks.set(userId, { member: true, until: Date.now() + MEMBERSHIP_RETRY_MS });
+    return true;
+  }
 }
 
 function extractBearerToken(event: APIGatewayProxyEventV2): string | null {
@@ -47,10 +79,17 @@ export async function requireAuth(
   const payload = await verifySession(token);
   if (!payload) throw new HttpError(401, "Invalid or expired session");
 
+  // Admins are let in whatever the chat says (so nobody can lock themselves out), and a
+  // dev-login session was never in the chat to begin with.
+  const isAdmin = isAdminId(payload.sub);
+  if (!isAdmin && !payload.dev && !(await isStillInClubChat(payload.sub))) {
+    throw new HttpError(401, "You are no longer in the club chat");
+  }
+
   return {
     userId: payload.sub,
     displayName: payload.name,
-    isAdmin: isAdminId(payload.sub),
+    isAdmin,
   };
 }
 

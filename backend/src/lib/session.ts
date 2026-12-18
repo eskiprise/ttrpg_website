@@ -27,6 +27,12 @@ export interface SessionPayload {
   name: string;
   iat: number;
   exp: number;
+  /**
+   * Set only on sessions from the dev-login route, whose users are not in the club chat:
+   * they are exempt from the periodic membership re-check (see lib/auth.ts). The claim
+   * is signed with the rest of the token, so it can't be added by a client.
+   */
+  dev?: true;
 }
 
 const HEADER = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
@@ -37,9 +43,15 @@ function sign(data: string, key: Buffer): string {
   return createHmac("sha256", key).update(data).digest("base64url");
 }
 
-export async function signSession(sub: string, name: string): Promise<string> {
+export async function signSession(sub: string, name: string, options: { dev?: boolean } = {}): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const payload: SessionPayload = { sub, name, iat: now, exp: now + SESSION_TTL_SECONDS };
+  const payload: SessionPayload = {
+    sub,
+    name,
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS,
+    ...(options.dev && { dev: true as const }),
+  };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const data = `${HEADER}.${body}`;
   return `${data}.${sign(data, await getSigningKey())}`;

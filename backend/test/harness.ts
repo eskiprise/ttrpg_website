@@ -4,6 +4,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { afterEach, beforeEach, vi } from "vitest";
 import { handler } from "../src/handlers/api";
 import { ddb } from "../src/lib/dynamo";
+import { resetMembershipCache } from "../src/lib/auth";
 import { signSession } from "../src/lib/session";
 import { FakeDynamo } from "./fakeDynamo";
 import { CLUB_CHAT_ID, FakeTelegram, TEST_BOT_TOKEN } from "./fakeTelegram";
@@ -63,8 +64,16 @@ export async function invoke(
   };
 }
 
-/** A real session token for a user, signed with the test bot token like the login endpoint does. */
-export function tokenFor(userId: number | string, name = "Test User"): Promise<string> {
+// The fakes of the test file that is running, so tokenFor can put its user in the chat.
+let activeTelegram: FakeTelegram | undefined;
+
+/**
+ * A real session token for a user, signed with the test bot token like the login endpoint
+ * does. The user is also made a member of the (fake) club chat, because that is how every
+ * real session starts and the API re-checks it; pass `inChat: false` for someone who isn't.
+ */
+export function tokenFor(userId: number | string, name = "Test User", options: { inChat?: boolean } = {}): Promise<string> {
+  if (options.inChat !== false) activeTelegram?.addMember(Number(userId));
   return signSession(String(userId), name);
 }
 
@@ -126,6 +135,8 @@ export function useBackendFakes(): { db: FakeDynamo; telegram: FakeTelegram } {
   beforeEach(() => {
     db.reset();
     telegram.reset();
+    activeTelegram = telegram;
+    resetMembershipCache();
     vi.spyOn(ddb, "send").mockImplementation(((command: never) => db.send(command)) as never);
     vi.spyOn(SSMClient.prototype, "send").mockImplementation((async (command: unknown) => {
       if (!(command instanceof GetParameterCommand)) throw new Error("FakeSsm: only GetParameter is supported");
