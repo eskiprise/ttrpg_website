@@ -18,6 +18,7 @@ interface CommandLike {
 const ALLOWED = new Set(["GetCommand", "PutCommand", "DeleteCommand", "QueryCommand", "ScanCommand"]);
 
 const EQUALS = /^\s*(#?\w+)\s*=\s*(:\w+)\s*$/;
+const ATTRIBUTE_EXISTS = /^\s*attribute_(not_)?exists\(\s*(#?\w+)\s*\)\s*$/;
 
 /** What the DocumentClient's marshaller does to an item: undefined attributes are dropped. */
 function plain<T>(value: T): T {
@@ -45,12 +46,22 @@ export class FakeDynamo {
   calls: Call[] = [];
   /** Items per Scan/Query page; small values exercise the LastEvaluatedKey loops. */
   pageSize = 1000;
+  private beforeSend: ((call: Call) => void | Promise<void>) | undefined;
 
   reset(): void {
     this.tables.clear();
     this.failures = [];
     this.calls = [];
     this.pageSize = 1000;
+    this.beforeSend = undefined;
+  }
+
+  /**
+   * Runs `hook` just before each command is carried out — the place for a test to make
+   * "somebody else" write to the table in the gap between a handler's read and its write.
+   */
+  onBeforeSend(hook: (call: Call) => void | Promise<void>): void {
+    this.beforeSend = hook;
   }
 
   private schema(table: string): TableSchema {
@@ -110,6 +121,7 @@ export class FakeDynamo {
     const kind = name.replace("Command", "") as Call["kind"];
     const call: Call = { kind, table, ...(input.IndexName ? { index: String(input.IndexName) } : {}) };
     this.calls.push(call);
+    await this.beforeSend?.(call);
 
     const failure = this.failures.find((f) => f.times > 0 && f.match(call));
     if (failure) {
@@ -142,17 +154,22 @@ export class FakeDynamo {
 
     const condition = input.ConditionExpression as string | undefined;
     if (condition) {
-      const match = EQUALS.exec(condition);
-      if (!match) throw new Error(`FakeDynamo: unsupported ConditionExpression "${condition}"`);
       const names = (input.ExpressionAttributeNames ?? {}) as Record<string, string>;
       const values = (input.ExpressionAttributeValues ?? {}) as Record<string, unknown>;
-      const attribute = names[match[1]] ?? match[1];
       const existing = rows.get(key);
-      if (!existing || existing[attribute] !== values[match[2]]) {
-        throw new ConditionalCheckFailedException({
-          message: "The conditional request failed",
-          $metadata: {},
-        });
+      // Clauses joined by AND; each is `attribute_exists(x)`, `attribute_not_exists(x)` or `x = :v`.
+      const holds = condition.split(/\s+AND\s+/).every((clause) => {
+        const exists = ATTRIBUTE_EXISTS.exec(clause);
+        if (exists) {
+          const present = existing?.[names[exists[2]] ?? exists[2]] !== undefined;
+          return exists[1] ? !present : present;
+        }
+        const equals = EQUALS.exec(clause);
+        if (!equals) throw new Error(`FakeDynamo: unsupported ConditionExpression "${condition}"`);
+        return existing !== undefined && existing[names[equals[1]] ?? equals[1]] === values[equals[2]];
+      });
+      if (!holds) {
+        throw new ConditionalCheckFailedException({ message: "The conditional request failed", $metadata: {} });
       }
     }
     rows.set(key, item);

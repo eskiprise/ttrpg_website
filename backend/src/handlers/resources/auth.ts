@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { User } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
@@ -11,6 +12,7 @@ import {
   type TelegramLoginWidgetUser,
 } from "../../lib/telegramAuth.js";
 import { signSession } from "../../lib/session.js";
+import { getUser } from "../../lib/users.js";
 import { isAdminId } from "../../lib/auth.js";
 import { getClubChatId, isClubChatMember } from "../../lib/telegramBot.js";
 
@@ -36,7 +38,16 @@ async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser, options:
       profilePictureUrl: telegramUser.photoUrl,
       createdAt: new Date().toISOString(),
     };
-    await ddb.send(new PutCommand({ TableName: Tables.users(), Item: user }));
+    try {
+      // Two first logins at once (a double click on the widget) must not overwrite each
+      // other, nor a profile that was saved in between — whoever is second reads the row.
+      await ddb.send(
+        new PutCommand({ TableName: Tables.users(), Item: user, ConditionExpression: "attribute_not_exists(userId)" })
+      );
+    } catch (err) {
+      if (!(err instanceof ConditionalCheckFailedException)) throw err;
+      user = await getUser(userId);
+    }
   }
 
   const displayName = formatTelegramDisplayName({

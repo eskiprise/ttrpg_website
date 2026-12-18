@@ -44,11 +44,11 @@ describe("PATCH /me/profile", () => {
     expect(db.row<User>("users", { userId: String(ME) })).toMatchObject({ userId: "4242", firstName: "Олена", roles: ["player"] });
   });
 
-  it("changes nothing for an empty body", async () => {
+  it("changes nothing but the write counter for an empty body", async () => {
     const before = user(ME, { bio: "Та сама" });
     db.seed("users", before);
     await patch({}, await tokenFor(ME));
-    expect(db.row("users", { userId: String(ME) })).toEqual(JSON.parse(JSON.stringify(before)));
+    expect(db.row("users", { userId: String(ME) })).toEqual({ ...JSON.parse(JSON.stringify(before)), version: 1 });
   });
 
   describe("limits", () => {

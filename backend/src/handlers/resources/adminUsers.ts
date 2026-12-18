@@ -1,11 +1,11 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
-import { PutCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { ScanCommand } from "@aws-sdk/lib-dynamodb";
 import type { Role, User } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { requireAdmin } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody } from "../../lib/request.js";
-import { getUser } from "../../lib/users.js";
+import { updateUser } from "../../lib/users.js";
 
 const VALID_ROLES: Role[] = ["player", "dm", "admin"];
 
@@ -25,8 +25,6 @@ export async function updateUserRoles(event: APIGatewayProxyEventV2) {
     throw new HttpError(400, `roles must be a subset of ${VALID_ROLES.join(", ")}`);
   }
 
-  const user = await getUser(userId);
-  const updated: User = { ...user, roles: body.roles as Role[] };
-  await ddb.send(new PutCommand({ TableName: Tables.users(), Item: updated }));
+  const updated = await updateUser(userId, (user) => ({ ...user, roles: body.roles as Role[] }));
   return json(200, { user: updated });
 }

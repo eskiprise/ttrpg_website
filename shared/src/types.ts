@@ -16,6 +16,12 @@ export interface User {
   bio?: string;
   profilePictureUrl?: string;
   createdAt: string;
+  /**
+   * Counts the writes to this row (absent on a row nobody has changed since this was added).
+   * A write only goes through if it is still the version it was made from — see updateUser
+   * in the backend — so two people editing the same user can't silently undo each other.
+   */
+  version?: number;
 }
 
 export type PublicUserSummary = Pick<

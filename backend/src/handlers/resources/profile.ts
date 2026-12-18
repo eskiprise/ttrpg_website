@@ -1,10 +1,8 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
-import { PutCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb, Tables } from "../../lib/dynamo.js";
 import { requireAuth } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { optionalText, parseJsonBody } from "../../lib/request.js";
-import { getUser } from "../../lib/users.js";
+import { getUser, updateUser } from "../../lib/users.js";
 import { presignImageUpload } from "../../lib/uploads.js";
 
 const MAX_BIO_LENGTH = 2000;
@@ -67,19 +65,21 @@ export async function updateMyProfile(
     profilePictureUrl?: string;
   };
 
-  const user = await getUser(auth.userId);
   const bio = optionalText(body.bio, "bio", MAX_BIO_LENGTH);
   const contact = optionalText(body.telegramOrViberContact, "telegramOrViberContact", MAX_CONTACT_LENGTH);
-  const picture = checkProfilePicture(body.profilePictureUrl, auth.userId, user.profilePictureUrl);
-  const updated = {
-    ...user,
-    bio: bio ?? user.bio,
-    telegramOrViberContact: contact ?? user.telegramOrViberContact,
-    // "" removes the picture; undefined (not sent) keeps it.
-    profilePictureUrl: picture === undefined ? user.profilePictureUrl : picture || undefined,
-  };
 
-  await ddb.send(new PutCommand({ TableName: Tables.users(), Item: updated }));
+  // Only these three fields are ever touched, on a fresh copy of the row — so a change an
+  // admin made to the roles a moment ago is not undone by this save.
+  const updated = await updateUser(auth.userId, (user) => {
+    const picture = checkProfilePicture(body.profilePictureUrl, auth.userId, user.profilePictureUrl);
+    return {
+      ...user,
+      bio: bio ?? user.bio,
+      telegramOrViberContact: contact ?? user.telegramOrViberContact,
+      // "" removes the picture; undefined (not sent) keeps it.
+      profilePictureUrl: picture === undefined ? user.profilePictureUrl : picture || undefined,
+    };
+  });
   return json(200, { user: updated });
 }
 
