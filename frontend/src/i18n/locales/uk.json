@@ -335,6 +335,8 @@
     "copy": "Скопіювати список",
     "copied": "Скопійовано",
     "showGames": "Які ігри",
+    "expandAll": "Розгорнути всі ігри",
+    "collapseAll": "Згорнути всі ігри",
     "listTitle": "Гравці за {{month}}: {{players}}, {{games}}",
     "listTotal": "Разом: {{amount}}"
   },

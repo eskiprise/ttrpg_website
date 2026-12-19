@@ -56,7 +56,13 @@ export function Treasurer() {
   const [data, setData] = useState<MonthlyPlayersResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feeText, setFeeText] = useState(readStoredFee);
+  /** Players whose list of games is open — one set, so "expand all" and the individual toggles agree. */
+  const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setOpenIds(new Set()); // another month, another people: start with everything folded
+  }, [month]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +100,20 @@ export function Treasurer() {
     }
   }
 
+  const allOpen = !!shown && shown.players.length > 0 && shown.players.every((p) => openIds.has(p.telegramUserId));
+  function toggleAll() {
+    setOpenIds(allOpen || !shown ? new Set() : new Set(shown.players.map((p) => p.telegramUserId)));
+  }
+  function setOpen(id: number, open: boolean) {
+    setOpenIds((prev) => {
+      if (prev.has(id) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
   const formatDay = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.language, { day: "numeric", month: "short", timeZone: TIME_ZONE });
 
@@ -106,7 +126,8 @@ export function Treasurer() {
         games: t("treasurer.games", { count: result.gamesCount }),
       }),
       ...result.players.map((p) => {
-        const parts = [p.name, t("treasurer.games", { count: p.games.length })];
+        // The @tag goes right after the name, so a pasted line mentions the person in Telegram.
+        const parts = [p.username ? `${p.name} @${p.username}` : p.name, t("treasurer.games", { count: p.games.length })];
         if (fee !== null) parts.push(amountFor(1));
         return parts.join(" — ");
       }),
@@ -175,9 +196,14 @@ export function Treasurer() {
               )}
             </p>
             {shown.players.length > 0 && (
-              <button type="button" className="secondary text-sm" onClick={copy}>
-                {copied ? t("treasurer.copied") : t("treasurer.copy")}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="secondary text-sm" aria-pressed={allOpen} onClick={toggleAll}>
+                  {allOpen ? t("treasurer.collapseAll") : t("treasurer.expandAll")}
+                </button>
+                <button type="button" className="secondary text-sm" onClick={copy}>
+                  {copied ? t("treasurer.copied") : t("treasurer.copy")}
+                </button>
+              </div>
             )}
           </div>
 
@@ -186,7 +212,14 @@ export function Treasurer() {
           ) : (
             <ul className="mt-2 flex flex-col">
               {shown.players.map((player) => (
-                <PlayerRow key={player.telegramUserId} player={player} amount={fee === null ? null : amountFor(1)} formatDay={formatDay} />
+                <PlayerRow
+                  key={player.telegramUserId}
+                  player={player}
+                  amount={fee === null ? null : amountFor(1)}
+                  formatDay={formatDay}
+                  open={openIds.has(player.telegramUserId)}
+                  onToggle={(open) => setOpen(player.telegramUserId, open)}
+                />
               ))}
             </ul>
           )}
@@ -196,7 +229,19 @@ export function Treasurer() {
   );
 }
 
-function PlayerRow({ player, amount, formatDay }: { player: MonthlyPlayer; amount: string | null; formatDay: (iso: string) => string }) {
+function PlayerRow({
+  player,
+  amount,
+  formatDay,
+  open,
+  onToggle,
+}: {
+  player: MonthlyPlayer;
+  amount: string | null;
+  formatDay: (iso: string) => string;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   return (
     <li className="border-b border-border py-3 last:border-b-0">
@@ -218,7 +263,7 @@ function PlayerRow({ player, amount, formatDay }: { player: MonthlyPlayer; amoun
           {amount && <p className="text-sm font-semibold text-accent">{amount}</p>}
         </div>
       </div>
-      <details className="mt-2 text-sm">
+      <details className="mt-2 text-sm" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
         <summary className="cursor-pointer text-ink-muted">{t("treasurer.showGames")}</summary>
         <ul className="mt-2 flex flex-col gap-1">
           {player.games.map((game) => (

@@ -132,6 +132,89 @@ describe("Treasurer — the list", () => {
     expect(plain(game.textContent)).toMatch(/^5 лист\.?D&D: Шахти$/); // date and title are separate columns
   });
 
+  describe("the games of everyone at once", () => {
+    const rows = () => screen.getAllByRole("listitem").filter((li) => li.querySelector("details"));
+    const opened = () => rows().map((li) => (li.querySelector("details") as HTMLDetailsElement).open);
+
+    it("starts folded, and one button opens every player's games", async () => {
+      treasurerApi();
+      const user = userEvent.setup();
+      await renderApp("/treasurer");
+      await screen.findByText("Олена Перша");
+      expect(opened()).toEqual([false, false, false]);
+
+      await user.click(screen.getByRole("button", { name: "Розгорнути всі ігри" }));
+
+      expect(opened()).toEqual([true, true, true]);
+      expect(screen.getAllByText("Delta Green: Справа")).toHaveLength(2); // Olena's and Petro's
+      expect(screen.getByRole("button", { name: "Згорнути всі ігри" })).toBeInTheDocument();
+    });
+
+    it("folds them all again with the same button", async () => {
+      treasurerApi();
+      const user = userEvent.setup();
+      await renderApp("/treasurer");
+      await screen.findByText("Олена Перша");
+      await user.click(screen.getByRole("button", { name: "Розгорнути всі ігри" }));
+
+      await user.click(screen.getByRole("button", { name: "Згорнути всі ігри" }));
+
+      expect(opened()).toEqual([false, false, false]);
+      expect(screen.getByRole("button", { name: "Розгорнути всі ігри" })).toBeInTheDocument();
+    });
+
+    it("still lets one player be opened and folded on their own", async () => {
+      treasurerApi();
+      const user = userEvent.setup();
+      await renderApp("/treasurer");
+      const olena = (await screen.findByText("Олена Перша")).closest("li") as HTMLElement;
+
+      await user.click(within(olena).getByText("Які ігри"));
+      expect(opened()).toEqual([false, true, false]);
+
+      await user.click(within(olena).getByText("Які ігри"));
+      expect(opened()).toEqual([false, false, false]);
+    });
+
+    it("offers to fold them once the last one has been opened by hand, and to open them while one is still folded", async () => {
+      treasurerApi();
+      const user = userEvent.setup();
+      await renderApp("/treasurer");
+      await screen.findByText("Олена Перша");
+
+      for (const summary of screen.getAllByText("Які ігри")) await user.click(summary);
+      expect(screen.getByRole("button", { name: "Згорнути всі ігри" })).toBeInTheDocument();
+
+      await user.click(screen.getAllByText("Які ігри")[0]);
+      expect(screen.getByRole("button", { name: "Розгорнути всі ігри" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Розгорнути всі ігри" })); // one was folded: opens the rest
+      expect(opened()).toEqual([true, true, true]);
+    });
+
+    it("starts folded again in another month", async () => {
+      treasurerApi();
+      const user = userEvent.setup();
+      await renderApp("/treasurer");
+      await screen.findByText("Олена Перша");
+      await user.click(screen.getByRole("button", { name: "Розгорнути всі ігри" }));
+
+      await user.click(screen.getByRole("button", { name: "Попередній місяць" }));
+      await screen.findByText(/жовтень 2026/i);
+      await screen.findByText("Олена Перша");
+
+      expect(opened()).toEqual([false, false, false]);
+      expect(screen.getByRole("button", { name: "Розгорнути всі ігри" })).toBeInTheDocument();
+    });
+
+    it("isn't there when nobody played", async () => {
+      treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
+      await renderApp("/treasurer");
+      await screen.findByText("У цьому місяці ще ніхто не грав.");
+      expect(screen.queryByRole("button", { name: "Розгорнути всі ігри" })).not.toBeInTheDocument();
+    });
+  });
+
   it("says when nobody played, and has nothing to copy then", async () => {
     treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
     await renderApp("/treasurer");
@@ -365,7 +448,7 @@ describe("Treasurer — copying the list", () => {
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
     expect(plain((await navigator.clipboard.readText()).replace(/\n/g, "|"))).toBe(
-      "Гравці за листопад 2026: 3 гравці, 2 гри|Іван Другий — 1 гра — 500 ₴|Олена Перша — 2 гри — 500 ₴|Петро Третій — 1 гра — 500 ₴|Разом: 1 500 ₴"
+      "Гравці за листопад 2026: 3 гравці, 2 гри|Іван Другий — 1 гра — 500 ₴|Олена Перша @olena — 2 гри — 500 ₴|Петро Третій — 1 гра — 500 ₴|Разом: 1 500 ₴"
     );
     expect(await screen.findByRole("button", { name: "Скопійовано" })).toBeInTheDocument();
   });
@@ -382,7 +465,7 @@ describe("Treasurer — copying the list", () => {
     expect((await navigator.clipboard.readText()).split("\n")).toEqual([
       "Гравці за листопад 2026: 3 гравці, 2 гри",
       "Іван Другий — 1 гра",
-      "Олена Перша — 2 гри",
+      "Олена Перша @olena — 2 гри",
       "Петро Третій — 1 гра",
     ]);
   });
