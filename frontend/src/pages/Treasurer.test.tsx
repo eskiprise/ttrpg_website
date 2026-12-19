@@ -7,14 +7,14 @@ import { loginAs, renderApp } from "../test/render";
 const GAME_1 = { pollId: "p1", title: "D&D: Шахти", playedAt: "2026-11-05T17:00:00.000Z" };
 const GAME_2 = { pollId: "p2", title: "Delta Green: Справа", playedAt: "2026-11-12T17:00:00.000Z" };
 
-/** What the API says about a month: three people, four seats at two games. */
+/** What the API says about a month: three people, four places at two games — Petro ran the second one. */
 const playersFor = (month: string) => ({
   month,
   gamesCount: 2,
   players: [
     { telegramUserId: 502, name: "Іван Другий", games: [GAME_1] },
     { telegramUserId: 501, name: "Олена Перша", username: "olena", contact: "+380501112233", games: [GAME_1, GAME_2] },
-    { telegramUserId: 503, name: "Петро Третій", contact: "@petro_viber", games: [GAME_2] },
+    { telegramUserId: 503, name: "Петро Третій", contact: "@petro_viber", games: [{ ...GAME_2, asMaster: true }] },
   ],
 });
 
@@ -54,7 +54,7 @@ describe("Treasurer — who may open it", () => {
       mockApi({ ...loginAs({ userId: "300", roles }) });
       const view = await renderApp("/treasurer");
       await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/));
-      expect(screen.queryByRole("heading", { name: "Гравці за місяць" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Учасники за місяць" })).not.toBeInTheDocument();
       view.unmount();
     }
   });
@@ -62,13 +62,13 @@ describe("Treasurer — who may open it", () => {
   it("opens for the treasurer", async () => {
     treasurerApi();
     await renderApp("/treasurer");
-    expect(await screen.findByRole("heading", { level: 1, name: "Гравці за місяць" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Учасники за місяць" })).toBeInTheDocument();
   });
 
   it("opens for an admin", async () => {
     mockApi({ ...loginAs({ userId: "999" }, true), "GET /treasurer/players": ({ url }) => playersFor(url.searchParams.get("month")!) });
     await renderApp("/treasurer");
-    expect(await screen.findByRole("heading", { level: 1, name: "Гравці за місяць" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Учасники за місяць" })).toBeInTheDocument();
   });
 
   it("is kept out of search results", async () => {
@@ -77,7 +77,7 @@ describe("Treasurer — who may open it", () => {
     await screen.findByRole("heading", { level: 1 });
     // The tags are written by an effect that can run just after the heading shows up.
     await waitFor(() => expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex"));
-    expect(document.title).toBe("Гравці за місяць — Dice & Adventures Club");
+    expect(document.title).toBe("Учасники за місяць — Dice & Adventures Club");
   });
 });
 
@@ -93,10 +93,10 @@ describe("Treasurer — the list", () => {
     treasurerApi();
     await renderApp("/treasurer");
 
-    expect(await screen.findByText("3 гравці · 2 гри")).toBeInTheDocument();
+    expect(await screen.findByText("3 учасники · 2 гри")).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem").filter((li) => li.querySelector("details"));
     expect(rows.map((r) => within(r).getByText(/^\d+ (гра|гри|ігор)$/).textContent)).toEqual(["1 гра", "2 гри", "1 гра"]);
-    expect(rows.map((r) => r.querySelector("p.font-medium")?.textContent)).toEqual(["Іван Другий", "Олена Перша", "Петро Третій"]);
+    expect(rows.map((r) => plain(r.querySelector("p.font-medium")?.textContent ?? null))).toEqual(["Іван Другий", "Олена Перша", "Петро Третій Майстер"]);
   });
 
   it("gives a way to reach each person: a Telegram link, and what they wrote on their profile", async () => {
@@ -449,7 +449,7 @@ describe("Treasurer — copying the list", () => {
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
     expect(plain((await navigator.clipboard.readText()).replace(/\n/g, "|"))).toBe(
-      "Гравці за листопад 2026: 3 гравці, 2 гри|Іван Другий — 1 гра — 500 ₴|Олена Перша @olena — 2 гри — 500 ₴|Петро Третій — 1 гра — 500 ₴|Разом: 1 500 ₴"
+      "Учасники за листопад 2026: 3 учасники, 2 гри|Іван Другий — 1 гра — 500 ₴|Олена Перша @olena — 2 гри — 500 ₴|Петро Третій — 1 гра — 500 ₴|Разом: 1 500 ₴"
     );
     expect(await screen.findByRole("button", { name: "Скопійовано" })).toBeInTheDocument();
   });
@@ -464,7 +464,7 @@ describe("Treasurer — copying the list", () => {
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
     expect((await navigator.clipboard.readText()).split("\n")).toEqual([
-      "Гравці за листопад 2026: 3 гравці, 2 гри",
+      "Учасники за листопад 2026: 3 учасники, 2 гри",
       "Іван Другий — 1 гра",
       "Олена Перша @olena — 2 гри",
       "Петро Третій — 1 гра",
@@ -481,6 +481,68 @@ describe("Treasurer — copying the list", () => {
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
     expect(await screen.findByText("Щось пішло не так")).toBeInTheDocument();
+  });
+});
+
+describe("Treasurer — game masters", () => {
+  const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+
+  it("marks the people who ran a game, and only them", async () => {
+    treasurerApi();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    expect(within(row("Петро Третій")).getByText("Майстер")).toBeInTheDocument();
+    expect(within(row("Олена Перша")).queryByText("Майстер")).not.toBeInTheDocument();
+    expect(within(row("Іван Другий")).queryByText("Майстер")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Майстер")).toHaveLength(1);
+  });
+
+  it("says in the list of games which one the master ran", async () => {
+    treasurerApi({
+      "GET /treasurer/players": {
+        month: "2026-11",
+        gamesCount: 2,
+        players: [
+          {
+            telegramUserId: 503,
+            name: "Петро Третій",
+            games: [GAME_1, { ...GAME_2, asMaster: true }], // played in one, ran the other
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    const petro = (await screen.findByText("Петро Третій")).closest("li") as HTMLElement;
+    // He played in one game and ran the other: still a master this month.
+    expect(within(petro).getByText("Майстер")).toBeInTheDocument();
+    await user.click(within(petro).getByText("Які ігри"));
+
+    const played = within(petro).getByText("D&D: Шахти").closest("li") as HTMLElement;
+    const ran = within(petro).getByText("Delta Green: Справа").closest("li") as HTMLElement;
+    expect(plain(played.textContent)).not.toContain("як майстер");
+    expect(plain(ran.textContent)).toContain("як майстер");
+  });
+
+  it("asks a master for the same fee as everyone else — a person counts once, whatever they did", async () => {
+    treasurerApi();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    expect(plain(within(row("Петро Третій")).getByText(/\d[\s\u00a0]*₴/).textContent)).toBe("500 ₴");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 500 ₴"); // three people
+  });
+
+  it("keeps the copied list to names, tags, games and money — a master is just another line", async () => {
+    treasurerApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
+    const text = plain((await navigator.clipboard.readText()).replace(/\n/g, "|"));
+    expect(text).toContain("|Петро Третій — 1 гра — 500 ₴|");
+    expect(text).not.toMatch(/майстер/i);
   });
 });
 

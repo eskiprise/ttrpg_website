@@ -241,7 +241,17 @@ function PlayerRow({
     <li className="border-b border-border py-3 last:border-b-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-medium">{player.name}</p>
+          <p className="font-medium">
+            {player.name}
+            {player.games.some((game) => game.asMaster) && (
+              <>
+                {" "}
+                <span className="rounded-full border border-border px-2 py-0.5 align-middle text-xs font-normal text-ink-muted">
+                  {t("treasurer.master")}
+                </span>
+              </>
+            )}
+          </p>
           <p className="text-sm text-ink-muted [overflow-wrap:anywhere]">
             {player.username && (
               <a href={`https://t.me/${player.username}`} target="_blank" rel="noreferrer">
@@ -263,7 +273,10 @@ function PlayerRow({
           {player.games.map((game) => (
             <li key={game.pollId} className="flex gap-3">
               <span className="w-14 flex-shrink-0 text-ink-muted">{formatDay(game.playedAt)}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{game.title}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {game.title}
+                {game.asMaster && <span className="block text-xs text-ink-muted">{t("treasurer.ranIt")}</span>}
+              </span>
             </li>
           ))}
         </ul>

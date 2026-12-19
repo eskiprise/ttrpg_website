@@ -357,15 +357,20 @@ export interface ClubStatistics {
   highestRatedGame: GameSpotlight | null;
 }
 
-/** One game a person played in, as the treasurer sees it. */
+/** One game a person took part in, as the treasurer sees it. */
 export interface MonthlyPlayerGame {
   pollId: string;
   title: string;
   /** When the game's rating poll was created (ISO) — the date the game counts under. */
   playedAt: string;
+  /** Present (true) when the person ran the game as its game master rather than playing in it. */
+  asMaster?: boolean;
 }
 
-/** A person who played at least once in the month, with the games to ask them to pay for. */
+/**
+ * A person who took part in at least one game in the month — playing, or running it as the
+ * game master — with the games to ask them to pay for. (Game masters chip in too.)
+ */
 export interface MonthlyPlayer {
   telegramUserId: number;
   name: string;
@@ -379,7 +384,7 @@ export interface MonthlyPlayer {
 export interface MonthlyPlayersResponse {
   /** "YYYY-MM", Kyiv time. */
   month: string;
-  /** Games that month with at least one player. */
+  /** Games that month with at least one player (a game nobody played in is left out, and so is its master). */
   gamesCount: number;
   players: MonthlyPlayer[];
 }
