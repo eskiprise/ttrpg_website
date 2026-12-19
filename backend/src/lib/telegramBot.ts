@@ -45,7 +45,7 @@ export function getClubChatThreadId(): number | undefined {
   return Number.isFinite(threadId) ? threadId : undefined;
 }
 
-async function callTelegram<T>(method: string, payload: object): Promise<T> {
+async function callTelegram<T>(method: string, payload: object, options: { quiet?: boolean } = {}): Promise<T> {
   const token = await getBotToken();
   const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
@@ -57,7 +57,9 @@ async function callTelegram<T>(method: string, payload: object): Promise<T> {
     // Surfaced rather than swallowed into a generic 500: what Telegram refuses is
     // nearly always a configuration fact someone can act on ("chat not found",
     // "message thread not found", "not enough rights to send polls").
-    console.error(`Telegram ${method} failed`, { payload, description: data.description });
+    // `quiet`: the caller logs it itself, without the payload — a private message's text is
+    // somebody's data and has no business in the logs.
+    if (!options.quiet) console.error(`Telegram ${method} failed`, { payload, description: data.description });
     throw new HttpError(502, `Telegram: ${data.description ?? `${method} failed (${response.status})`}`);
   }
   return data.result as T;
@@ -112,4 +114,30 @@ export async function sendMessage(payload: {
   reply_markup?: object;
 }): Promise<void> {
   await callTelegram("sendMessage", payload);
+}
+
+/**
+ * What Telegram says when a bot may not write to a person: they never opened the bot
+ * (a bot can't start a conversation), blocked it, or their account is gone. Nothing to
+ * retry — the person has to press Start — as opposed to an outage, which is worth a retry.
+ */
+const CANNOT_MESSAGE = /^Telegram: (Forbidden|Bad Request: chat not found)/i;
+
+/**
+ * A private message from the bot. True when it was sent, false when Telegram won't let
+ * the bot write to this person (see CANNOT_MESSAGE); anything else — an outage, a bad
+ * token — throws.
+ */
+export async function sendDirectMessage(userId: number, text: string): Promise<boolean> {
+  try {
+    await callTelegram("sendMessage", { chat_id: userId, text }, { quiet: true });
+    return true;
+  } catch (err) {
+    if (err instanceof HttpError && CANNOT_MESSAGE.test(err.message)) {
+      console.warn(`Telegram will not let the bot write to ${userId}: ${err.message}`);
+      return false;
+    }
+    console.error(`Could not send a private message to ${userId}`, err instanceof Error ? err.message : err);
+    throw err;
+  }
 }

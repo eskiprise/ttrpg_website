@@ -1,8 +1,4 @@
-import type {
-  APIGatewayProxyEventV2,
-  APIGatewayProxyHandlerV2,
-  APIGatewayProxyStructuredResultV2,
-} from "aws-lambda";
+import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Handler } from "aws-lambda";
 import { errorResponse, json } from "../lib/response.js";
 import { createSignupRequest } from "./resources/signup.js";
 import { loginWithTelegram, devLogin } from "./resources/auth.js";
@@ -30,7 +26,8 @@ import {
   acknowledgeSignupRequest,
 } from "./resources/adminSignup.js";
 import { updateAnonymizeToggle } from "./resources/settings.js";
-import { listMonthlyPlayers } from "./resources/treasurer.js";
+import { listMonthlyPlayers, parseMonth, updateTreasurerSettings } from "./resources/treasurer.js";
+import { runMonthlyReport, sendReportToMe, type ReportOutcome } from "./resources/treasurerReport.js";
 import { listUsers, updateUserRoles } from "./resources/adminUsers.js";
 import { listMembers } from "./resources/members.js";
 import { getClubStatistics } from "./resources/statistics.js";
@@ -99,6 +96,8 @@ const routes: Record<string, RouteHandler> = {
   "PATCH /admin/settings/anonymize-toggle": updateAnonymizeToggle,
 
   "GET /treasurer/players": listMonthlyPlayers,
+  "PATCH /treasurer/settings": updateTreasurerSettings,
+  "POST /treasurer/report/send-to-me": sendReportToMe,
 
   "GET /admin/users": listUsers,
   "PATCH /admin/users/{userId}/roles": updateUserRoles,
@@ -152,9 +151,23 @@ const PUBLIC_CACHEABLE = new Set([
 ]);
 const PUBLIC_CACHE_SECONDS = 60;
 
-export const handler: APIGatewayProxyHandlerV2 = async (
-  event
-) => {
+/**
+ * What the schedule hands over (an EventBridge rule with a fixed JSON input) in place of
+ * an HTTP request. API Gateway never produces an event like this: a request can't set
+ * top-level fields on its own event, and only the rule may invoke the function this way.
+ * `month` and `force` are for re-running a month by hand from the Lambda console.
+ */
+export interface ScheduledTask {
+  task: "monthlyTreasurerReport";
+  month?: string;
+  force?: boolean;
+}
+
+function isScheduledTask(event: unknown): event is ScheduledTask {
+  return typeof event === "object" && event !== null && (event as { task?: unknown }).task === "monthlyTreasurerReport";
+}
+
+async function handleHttp(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> {
   let result: APIGatewayProxyStructuredResultV2;
   try {
     const route = routes[event.routeKey];
@@ -177,4 +190,18 @@ export const handler: APIGatewayProxyHandlerV2 = async (
       ...(cacheable && loggedOut && { "Cache-Control": `public, max-age=${PUBLIC_CACHE_SECONDS}` }),
     },
   };
+}
+
+export const handler: Handler<
+  APIGatewayProxyEventV2 | ScheduledTask,
+  APIGatewayProxyStructuredResultV2 | ReportOutcome
+> = async (event) => {
+  if (isScheduledTask(event)) {
+    // Throws when the list reached nobody, so the rule's retry sends it again.
+    return runMonthlyReport({
+      ...(event.month !== undefined && { month: parseMonth(event.month) }),
+      force: event.force === true,
+    });
+  }
+  return handleHttp(event);
 };
