@@ -88,6 +88,7 @@ describe("formatPaymentList", () => {
     month: "2026-11",
     gamesCount: 2,
     players: [player("Іван Другий", 1), player("Олена Перша", 2, { username: "olena" }), player("Петро Третій", 1, { contact: "@petro_viber" })],
+    firstTimers: [],
   };
 
   it("lists everyone with their games and the fee, and the total", () => {
@@ -132,17 +133,78 @@ describe("formatPaymentList", () => {
   });
 
   it("says nobody pays, not that nobody played, when games were played only by people on their first", () => {
-    expect(formatPaymentList({ month: "2026-11", gamesCount: 2, players: [] }, 500)).toBe(
+    expect(formatPaymentList({ month: "2026-11", gamesCount: 2, players: [], firstTimers: [] }, 500)).toBe(
       "Учасники за листопад 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна."
     );
   });
 
+  describe("people on their first game (free)", () => {
+    const withNewcomers: MonthlyPlayersSummary = {
+      ...summary,
+      firstTimers: [player("Анна Нова", 1, { username: "anna_new" }), player("Богдан Новий", 1)],
+    };
+
+    it("names them at the very end, under a heading that says they played for the first time", () => {
+      expect(plain(formatPaymentList(withNewcomers, 500))).toBe(
+        [
+          "Учасники за листопад 2026: 3 учасники, 2 гри",
+          "Іван Другий — 1 гра — 500 ₴",
+          "Олена Перша @olena — 2 гри — 500 ₴",
+          "Петро Третій — 1 гра — 500 ₴",
+          "Разом: 1 500 ₴",
+          "",
+          "Грали вперше (безкоштовно):",
+          "Анна Нова @anna_new",
+          "Богдан Новий",
+        ].join("\n")
+      );
+    });
+
+    it("does not count them in the number of people or in the total", () => {
+      const lines = formatPaymentList(withNewcomers, 500).split("\n");
+      expect(lines[0]).toContain("3 учасники");
+      expect(plain(lines.find((line) => line.startsWith("Разом"))!)).toBe("Разом: 1 500 ₴");
+    });
+
+    it("comes after the list also when there is no fee", () => {
+      expect(formatPaymentList(withNewcomers, null).split("\n")).toEqual([
+        "Учасники за листопад 2026: 3 учасники, 2 гри",
+        "Іван Другий — 1 гра",
+        "Олена Перша @olena — 2 гри",
+        "Петро Третій — 1 гра",
+        "",
+        "Грали вперше (безкоштовно):",
+        "Анна Нова @anna_new",
+        "Богдан Новий",
+      ]);
+    });
+
+    it("is named even when they are the only ones who played", () => {
+      const onlyThem: MonthlyPlayersSummary = { month: "2026-11", gamesCount: 1, players: [], firstTimers: [player("Анна Нова", 1)] };
+      expect(formatPaymentList(onlyThem, 500)).toBe(
+        [
+          "Учасники за листопад 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна.",
+          "",
+          "Грали вперше (безкоштовно):",
+          "Анна Нова",
+        ].join("\n")
+      );
+    });
+
+    it("adds nothing when there are none, or when an older server did not send the list", () => {
+      expect(formatPaymentList(summary, 500)).not.toContain("вперше");
+      const older: Partial<MonthlyPlayersSummary> = { ...withNewcomers };
+      delete older.firstTimers;
+      expect(formatPaymentList(older as MonthlyPlayersSummary, 500)).not.toContain("вперше");
+    });
+  });
+
   it("says so when nobody played, instead of printing an empty list", () => {
-    expect(formatPaymentList({ month: "2026-11", gamesCount: 0, players: [] }, 500)).toBe("Учасники за листопад 2026: ніхто не грав.");
+    expect(formatPaymentList({ month: "2026-11", gamesCount: 0, players: [], firstTimers: [] }, 500)).toBe("Учасники за листопад 2026: ніхто не грав.");
   });
 
   it("agrees with the count for one person and one game", () => {
-    const one: MonthlyPlayersSummary = { month: "2026-02", gamesCount: 1, players: [player("Марія", 1)] };
+    const one: MonthlyPlayersSummary = { month: "2026-02", gamesCount: 1, players: [player("Марія", 1)], firstTimers: [] };
     expect(plain(formatPaymentList(one, 500))).toBe("Учасники за лютий 2026: 1 учасник, 1 гра\nМарія — 1 гра — 500 ₴\nРазом: 500 ₴");
   });
 });

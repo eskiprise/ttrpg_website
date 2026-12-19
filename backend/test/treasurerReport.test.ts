@@ -300,10 +300,11 @@ describe("the end-of-month run", () => {
 
     await runScheduled();
 
-    const text = plain(telegram.messagesTo(TREASURER)[0]);
-    expect(text).not.toContain("Новачок");
-    expect(text).toContain("Учасники за вересень 2026: 4 учасники, 3 гри"); // the game still counts, its newcomer does not pay
-    expect(text).toContain("Разом: 2 000 ₴");
+    const lines = plain(telegram.messagesTo(TREASURER)[0]).split("\n");
+    expect(lines[0]).toBe("Учасники за вересень 2026: 4 учасники, 3 гри"); // the game still counts, its newcomer does not pay
+    // The newcomer is not among those who pay, nor in the total, but is named at the very end, as having played for the first time.
+    expect(lines.slice(1, 5).join("\n")).not.toContain("Новачок");
+    expect(lines.slice(5)).toEqual(["Разом: 2 000 ₴", "", "Грали вперше (безкоштовно):", "Новачок Перший"]);
   });
 
   it("says nobody pays, rather than that nobody played, when only newcomers on their first game did", async () => {
@@ -313,7 +314,15 @@ describe("the end-of-month run", () => {
 
     await runScheduled({ month: "2026-07" });
 
-    expect(telegram.messagesTo(TREASURER)).toEqual(["Учасники за липень 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна."]);
+    expect(telegram.messagesTo(TREASURER)).toEqual([
+      [
+        "Учасники за липень 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна.",
+        "",
+        "Грали вперше (безкоштовно):",
+        "Гравець801 Тестовий",
+        "Нова Ведуча",
+      ].join("\n"),
+    ]);
   });
 
   it("does nothing when nobody has the treasurer role", async () => {

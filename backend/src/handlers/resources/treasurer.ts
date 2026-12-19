@@ -80,6 +80,8 @@ export function parseMonth(value: unknown): string {
  * a first game in November and a second in December puts them in December's list only, and
  * a first and a second both in November put them in November's. The games that came before
  * decide who is a newcomer, and are not listed; the ones after the month change nothing.
+ * The newcomers are not thrown away: they come back as `firstTimers`, so whoever asks can
+ * see who was left out and why.
  *
  * Unlike the public statistics this is not anonymised: it is only for the treasurer and
  * admins (the page, and the message the bot sends them), and the names are the point.
@@ -164,23 +166,29 @@ export async function computeMonthlyPlayers(month: string): Promise<MonthlyPlaye
   }
 
   const contactById = new Map(users.map((u) => [u.userId, u.telegramOrViberContact?.trim()]));
-  const players: MonthlyPlayer[] = Array.from(byPerson.values())
-    // Somebody who played earlier but not this month has nothing to pay for; a newcomer's first game is free.
-    .filter((tally) => tally.games.length > 0 && tally.gamesSoFar > FREE_GAMES)
-    .map((tally) => {
-      const username = tally.username?.replace(/^@/, "");
-      const contact = contactById.get(String(tally.telegramUserId));
-      return {
-        telegramUserId: tally.telegramUserId,
-        name: [tally.firstName, tally.lastName].filter(Boolean).join(" ") || username || String(tally.telegramUserId),
-        ...(username && { username }),
-        ...(contact && { contact }),
-        games: tally.games,
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, "uk"));
+  const toPlayers = (tallies: Tally[]): MonthlyPlayer[] =>
+    tallies
+      .map((tally) => {
+        const username = tally.username?.replace(/^@/, "");
+        const contact = contactById.get(String(tally.telegramUserId));
+        return {
+          telegramUserId: tally.telegramUserId,
+          name: [tally.firstName, tally.lastName].filter(Boolean).join(" ") || username || String(tally.telegramUserId),
+          ...(username && { username }),
+          ...(contact && { contact }),
+          games: tally.games,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, "uk"));
 
-  return { month, gamesCount, players };
+  // Somebody who played earlier but not this month is in neither list: there is nothing to say about them.
+  const tookPart = Array.from(byPerson.values()).filter((tally) => tally.games.length > 0);
+  return {
+    month,
+    gamesCount,
+    players: toPlayers(tookPart.filter((tally) => tally.gamesSoFar > FREE_GAMES)),
+    firstTimers: toPlayers(tookPart.filter((tally) => tally.gamesSoFar <= FREE_GAMES)),
+  };
 }
 
 /** `GET /treasurer/players?month=YYYY-MM` — the month's participants, and the fee to ask of each. */

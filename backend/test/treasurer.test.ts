@@ -106,7 +106,7 @@ describe("GET /treasurer/players — the month parameter", () => {
 
   it("gives an empty month as no games and nobody", async () => {
     seedSeptember();
-    expect(await month("2025-01")).toEqual({ month: "2025-01", gamesCount: 0, monthlyFee: 500, players: [] });
+    expect(await month("2025-01")).toEqual({ month: "2025-01", gamesCount: 0, monthlyFee: 500, players: [], firstTimers: [] });
   });
 });
 
@@ -165,7 +165,7 @@ describe("GET /treasurer/players — who took part", () => {
   it("keeps a game that has only its game master's vote out of the count", async () => {
     db.seed("rating_polls", poll("solo", { createdAt: "2026-09-03T10:00:00.000Z", creatorUserId: 111 }));
     db.seed("rating_votes", vote("solo", 111, 9));
-    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [] });
+    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [], firstTimers: [] });
   });
 
   it("shows the name a person has now: the newest vote wins", async () => {
@@ -278,7 +278,7 @@ describe("GET /treasurer/players — game masters chip in too", () => {
 
   it("leaves out a master whose game nobody played, like the game itself", async () => {
     db.seed("rating_polls", poll("empty", { createdAt: "2026-09-12T10:00:00.000Z", creatorUserId: 222, creatorFirstName: "Петро", creatorLastName: "Ведучий" }));
-    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [] });
+    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [], firstTimers: [] });
   });
 
   it("leaves out a master whose game has only their own vote", async () => {
@@ -376,10 +376,21 @@ describe("GET /treasurer/players — the first game is free", () => {
   }
   /** The ids in a month's list, in order. */
   const listed = async (m: string) => (await month(m)).players.map((p) => p.telegramUserId).sort((a, b) => a - b);
+  /** The ids of those the month's list leaves out because it was their first game, in order. */
+  const leftOut = async (m: string) => (await month(m)).firstTimers.map((p) => p.telegramUserId).sort((a, b) => a - b);
 
   it("leaves a newcomer out of the month of their first game, though the game still counts as a game", async () => {
     play("first", "2026-11-10T10:00:00.000Z", [NEWBIE]);
-    expect(await month("2026-11")).toEqual({ month: "2026-11", gamesCount: 1, monthlyFee: 500, players: [] });
+    const november = await month("2026-11");
+    expect(november).toMatchObject({ month: "2026-11", gamesCount: 1, monthlyFee: 500, players: [] });
+    // They are not thrown away: they come back as the ones left out because it was their first game.
+    expect(november.firstTimers).toEqual([
+      {
+        telegramUserId: NEWBIE,
+        name: "Гравець801 Тестовий",
+        games: [{ pollId: "first", title: "D&D: first", playedAt: "2026-11-10T10:00:00.000Z" }],
+      },
+    ]);
   });
 
   it("puts them in the month of their second game, and lists only the games of that month", async () => {
@@ -387,9 +398,11 @@ describe("GET /treasurer/players — the first game is free", () => {
     play("dec", "2026-12-08T10:00:00.000Z", [NEWBIE]);
 
     expect(await listed("2026-11")).toEqual([]);
+    expect(await leftOut("2026-11")).toEqual([NEWBIE]);
     const december = (await month("2026-12")).players;
     expect(december.map((p) => p.telegramUserId)).toEqual([NEWBIE]);
     expect(december[0].games.map((g) => g.pollId)).toEqual(["dec"]);
+    expect(await leftOut("2026-12")).toEqual([]); // in one list or the other, never both
   });
 
   it("puts them in the month of their first game when they played a second one in the same month", async () => {
@@ -399,6 +412,7 @@ describe("GET /treasurer/players — the first game is free", () => {
     const november = (await month("2026-11")).players;
     expect(november.map((p) => p.telegramUserId)).toEqual([NEWBIE]);
     expect(november[0].games.map((g) => g.pollId)).toEqual(["early", "late"]);
+    expect(await leftOut("2026-11")).toEqual([]);
   });
 
   it("asks for every later month too, not only the second game", async () => {
@@ -414,6 +428,8 @@ describe("GET /treasurer/players — the first game is free", () => {
     play("jan", "2027-01-12T10:00:00.000Z", [NEWBIE]);
 
     expect([await listed("2026-11"), await listed("2026-12"), await listed("2027-01")]).toEqual([[], [], [NEWBIE]]);
+    // December: they played before but not that month, so there is nothing to say about them at all.
+    expect([await leftOut("2026-11"), await leftOut("2026-12"), await leftOut("2027-01")]).toEqual([[NEWBIE], [], []]);
   });
 
   it("does not let a game played later change who was a newcomer in an earlier month", async () => {
@@ -431,6 +447,7 @@ describe("GET /treasurer/players — the first game is free", () => {
 
     const november = await month("2026-11");
     expect(november.players.map((p) => p.telegramUserId)).toEqual([OTHER]);
+    expect(november.firstTimers.map((p) => p.telegramUserId)).toEqual([NEWBIE]);
     expect(november.gamesCount).toBe(1);
   });
 
@@ -449,6 +466,8 @@ describe("GET /treasurer/players — the first game is free", () => {
     play("run", "2026-11-04T10:00:00.000Z", [803, OTHER], NEWBIE);
     db.seed("rating_votes", vote("run", NEWBIE, 9));
     expect(await listed("2026-11")).not.toContain(NEWBIE);
+    const named = (await month("2026-11")).firstTimers.find((p) => p.telegramUserId === NEWBIE);
+    expect(named?.games).toEqual([expect.objectContaining({ pollId: "run", asMaster: true })]);
 
     // A second one the same month makes them pay.
     play("run2", "2026-11-18T10:00:00.000Z", [804], NEWBIE);
@@ -475,7 +494,9 @@ describe("GET /treasurer/players — the first game is free", () => {
     play("a", "2026-11-03T10:00:00.000Z", [NEWBIE], 805);
     play("b", "2026-11-04T10:00:00.000Z", [OTHER], 806);
 
-    expect(await month("2026-11")).toMatchObject({ gamesCount: 2, players: [] });
+    const november = await month("2026-11");
+    expect(november).toMatchObject({ gamesCount: 2, players: [] });
+    expect(november.firstTimers.map((p) => p.telegramUserId)).toEqual([NEWBIE, OTHER, 805, 806].sort((a, b) => a - b));
   });
 });
 

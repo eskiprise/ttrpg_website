@@ -389,6 +389,8 @@ export interface MonthlyPlayersSummary {
   gamesCount: number;
   /** Who is asked to pay: everyone who took part that month, except those for whom it was their very first game (it is free). */
   players: MonthlyPlayer[];
+  /** Those who took part that month for the first time ever (one game, which is free), so they are not in `players`. */
+  firstTimers: MonthlyPlayer[];
 }
 
 export interface MonthlyPlayersResponse extends MonthlyPlayersSummary {

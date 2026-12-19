@@ -1,4 +1,4 @@
-import type { MonthlyPlayersSummary } from "./types";
+import type { MonthlyPlayer, MonthlyPlayersSummary } from "./types";
 
 /**
  * How the treasurer's list is written in words and money. One implementation for the two
@@ -46,6 +46,10 @@ const MONEY = new Intl.NumberFormat("uk", {
 /** 1500 → "1 500 ₴". Rounds to the kopiyka, so 3 × 33.33 shows no floating-point dust. */
 export const formatMoney = (amount: number): string => MONEY.format(amount);
 
+/** "Олена Перша @olena": the @tag right after the name, so a pasted line mentions the person in Telegram. */
+const withTag = (player: Pick<MonthlyPlayer, "name" | "username">): string =>
+  player.username ? `${player.name} @${player.username}` : player.name;
+
 /**
  * The month's participants as plain text, one per line, ready to paste into a message:
  *
@@ -56,24 +60,33 @@ export const formatMoney = (amount: number): string => MONEY.format(amount);
  *
  * The @tag goes right after the name, so a pasted line mentions the person in Telegram.
  * With no fee (`null`: the treasurer cleared the field) the money is left out.
+ *
+ * People on their first game, which is free, are not in the list or the total, but are named at
+ * the very end, under their own heading, so the reader sees who was left out and why.
  */
 export function formatPaymentList(summary: MonthlyPlayersSummary, fee: number | null): string {
   const title = `Учасники за ${monthLabel(summary.month)}`;
+  // `?? []`: an answer from a server that is older than this code has no such list.
+  const firstTimers = summary.firstTimers ?? [];
+  const firstTimersBlock = firstTimers.length > 0 ? ["", "Грали вперше (безкоштовно):", ...firstTimers.map(withTag)] : [];
+
   if (summary.players.length === 0) {
     // Games were played, but only by people on their first one, which is free: say so rather than "nobody played".
-    return summary.gamesCount > 0
-      ? `${title}: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна.`
-      : `${title}: ніхто не грав.`;
+    const head =
+      summary.gamesCount > 0
+        ? `${title}: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна.`
+        : `${title}: ніхто не грав.`;
+    return [head, ...firstTimersBlock].join("\n");
   }
 
   const lines = [
     `${title}: ${peopleLabel(summary.players.length)}, ${gamesLabel(summary.gamesCount)}`,
     ...summary.players.map((player) => {
-      const parts = [player.username ? `${player.name} @${player.username}` : player.name, gamesLabel(player.games.length)];
+      const parts = [withTag(player), gamesLabel(player.games.length)];
       if (fee !== null) parts.push(formatMoney(fee));
       return parts.join(" — ");
     }),
   ];
   if (fee !== null) lines.push(`Разом: ${formatMoney(summary.players.length * fee)}`);
-  return lines.join("\n");
+  return [...lines, ...firstTimersBlock].join("\n");
 }
