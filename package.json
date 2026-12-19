@@ -10,6 +10,17 @@
     "dev:frontend": "npm run dev --workspace frontend",
     "build:frontend": "npm run build --workspace frontend",
     "build:backend": "npm run build --workspace backend",
-    "typecheck": "npm run typecheck --workspace frontend && npm run typecheck --workspace backend"
+    "typecheck": "npm run typecheck --workspace shared && npm run typecheck --workspace frontend && npm run typecheck --workspace backend",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   }
 }

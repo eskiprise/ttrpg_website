@@ -158,13 +158,11 @@ export function Home() {
             </h1>
             <p className="mt-5 max-w-[38ch] text-lg text-ink-muted">{t("home.intro")}</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href={CLUB_TELEGRAM_URL} target="_blank" rel="noreferrer">
-                <button type="button">{t("home.ctaPrimary")}</button>
+              <a href={CLUB_TELEGRAM_URL} target="_blank" rel="noreferrer" className="button">
+                {t("home.ctaPrimary")}
               </a>
-              <Link to="/game-log">
-                <button type="button" className="secondary">
-                  {t("home.ctaSecondary")}
-                </button>
+              <Link to="/game-log" className="button secondary">
+                {t("home.ctaSecondary")}
               </Link>
             </div>
             <p className="mt-4 text-sm text-ink-muted">{t("home.reassure")}</p>
@@ -528,18 +526,19 @@ export function Home() {
             </h2>
             <p className="mt-4 max-w-[46ch] text-band-ink-muted">{t("home.joinSub")}</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href={CLUB_TELEGRAM_URL} target="_blank" rel="noreferrer">
-                <button type="button" className="bg-band-accent text-band hover:bg-band-ink">
-                  {t("home.joinTelegram")}
-                </button>
+              <a
+                href={CLUB_TELEGRAM_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="button bg-band-accent text-band hover:bg-band-ink"
+              >
+                {t("home.joinTelegram")}
               </a>
-              <Link to="/signup">
-                <button
-                  type="button"
-                  className="border border-band-edge bg-transparent text-band-ink hover:bg-band-raised hover:text-band-ink"
-                >
-                  {t("home.joinForm")}
-                </button>
+              <Link
+                to="/signup"
+                className="button border border-band-edge bg-transparent text-band-ink hover:bg-band-raised hover:text-band-ink"
+              >
+                {t("home.joinForm")}
               </Link>
             </div>
           </div>
@@ -569,10 +568,8 @@ export function Home() {
               {t("home.locationTitle")}
             </h2>
             <p className="mt-4 max-w-[40ch] whitespace-pre-line text-ink-muted">{t("home.locationSub", { address: t("home.factWhereValue") })}</p>
-            <a href={CLUB_MAPS_URL} target="_blank" rel="noreferrer" className="mt-6 inline-block hover:no-underline">
-              <button type="button" className="secondary">
-                {t("home.locationOpenMaps")}
-              </button>
+            <a href={CLUB_MAPS_URL} target="_blank" rel="noreferrer" className="button secondary mt-6">
+              {t("home.locationOpenMaps")}
             </a>
           </div>
           {/* Always light-themed, like the calendar above — it's Google's own embed. */}

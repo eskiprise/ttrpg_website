@@ -149,6 +149,16 @@ async function renderPage(context, origin, route) {
   page.on("requestfailed", (req) => {
     if (req.url().includes("/__api/")) problems.push(`API request failed ${req.url()}`);
   });
+  // The app calls the API address it was built with, which the init script below reroutes
+  // through this machine. A data request that still goes straight to another host means
+  // that address and VITE_API_BASE_URL here differ — and the page would settle on empty
+  // data without any error we'd see. Better to call it a failed page than save it.
+  page.on("request", (req) => {
+    const type = req.resourceType();
+    if ((type === "fetch" || type === "xhr") && !req.url().startsWith(origin)) {
+      problems.push(`data request went straight to ${new URL(req.url()).host}, bypassing the API proxy`);
+    }
+  });
   try {
     await page.goto(`${origin}${route}`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => window.__APP_SETTLED__ === true, null, { timeout: PAGE_TIMEOUT_MS });
@@ -167,7 +177,7 @@ async function renderPage(context, origin, route) {
     });
     // A page that came out broken or "not found" is worse as static HTML than none at
     // all — without a file, the URL just gets the SPA shell, as before prerendering.
-    if (problems.length) throw new Error(problems.join("; "));
+    if (problems.length) throw new Error([...new Set(problems)].join("; "));
     if (snap.robots?.includes("noindex")) throw new Error("page marked itself noindex");
     if (snap.canonical !== `${SITE_URL}${route}`) throw new Error(`canonical is ${snap.canonical}`);
     if (!snap.root.trim()) throw new Error("nothing rendered");
@@ -235,6 +245,7 @@ await context.route("**/*", (route) => {
   const type = request.resourceType();
   const external = !request.url().startsWith(origin);
   if (type === "image" || type === "media" || type === "font" || (external && type === "document")) return route.abort();
+  if (external && (type === "fetch" || type === "xhr")) return route.abort(); // reported by renderPage; never let a build reach a live API unproxied
   return route.continue();
 });
 
@@ -272,3 +283,12 @@ server.close();
 
 log(`wrote ${written}/${routes.length} pages and ${redirects} redirects to dist/_pre/`);
 for (const failure of failed) warn(`skipped ${failure}`);
+
+// The deploy's `sync --delete` removes any page missing from dist/_pre/, which sends that
+// page back to the plain SPA shell. For the nightly refresh (nothing new to ship) that
+// would be a pure loss if the API happened to be down — so there, fail the build instead
+// and leave yesterday's good pages in place.
+if (process.env.PRERENDER_STRICT === "1" && failed.length > 0) {
+  console.error(`[prerender] ${failed.length} page(s) could not be rendered and PRERENDER_STRICT=1 — failing the build`);
+  process.exit(1);
+}

@@ -1,15 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { User } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 import {
   formatTelegramDisplayName,
   verifyTelegramLoginWidget,
   type TelegramLoginWidgetUser,
 } from "../../lib/telegramAuth.js";
 import { signSession } from "../../lib/session.js";
+import { getUser } from "../../lib/users.js";
 import { isAdminId } from "../../lib/auth.js";
 import { getClubChatId, isClubChatMember } from "../../lib/telegramBot.js";
 
@@ -18,7 +21,7 @@ import { getClubChatId, isClubChatMember } from "../../lib/telegramBot.js";
  * a later login must never clobber a bio the user wrote or an avatar they uploaded,
  * even if their Telegram name/photo changed since.
  */
-async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser) {
+async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser, options: { dev?: boolean } = {}) {
   const userId = String(telegramUser.id);
   const existing = await ddb.send(
     new GetCommand({ TableName: Tables.users(), Key: { userId } })
@@ -35,7 +38,16 @@ async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser) {
       profilePictureUrl: telegramUser.photoUrl,
       createdAt: new Date().toISOString(),
     };
-    await ddb.send(new PutCommand({ TableName: Tables.users(), Item: user }));
+    try {
+      // Two first logins at once (a double click on the widget) must not overwrite each
+      // other, nor a profile that was saved in between — whoever is second reads the row.
+      await ddb.send(
+        new PutCommand({ TableName: Tables.users(), Item: user, ConditionExpression: "attribute_not_exists(userId)" })
+      );
+    } catch (err) {
+      if (!(err instanceof ConditionalCheckFailedException)) throw err;
+      user = await getUser(userId);
+    }
   }
 
   const displayName = formatTelegramDisplayName({
@@ -43,7 +55,7 @@ async function loginOrCreateUser(telegramUser: TelegramLoginWidgetUser) {
     lastName: user.lastName || undefined,
     username: telegramUser.username,
   });
-  const token = await signSession(userId, displayName);
+  const token = await signSession(userId, displayName, options);
   return { token, user };
 }
 
@@ -62,7 +74,7 @@ async function assertMayLogIn(telegramUser: TelegramLoginWidgetUser): Promise<vo
 }
 
 export async function loginWithTelegram(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as Record<string, unknown>;
+  const body = parseJsonBody(event) as Record<string, unknown>;
   const telegramUser = await verifyTelegramLoginWidget(body);
   if (!telegramUser) throw new HttpError(401, "Invalid Telegram login payload");
 
@@ -82,7 +94,7 @@ export async function devLogin(event: APIGatewayProxyEventV2) {
   const configuredSecret = process.env.DEV_LOGIN_SECRET;
   if (!configuredSecret) throw new HttpError(404, "Not found");
 
-  const body = JSON.parse(event.body ?? "{}") as {
+  const body = parseJsonBody(event) as {
     secret?: string;
     id?: number;
     firstName?: string;
@@ -101,11 +113,14 @@ export async function devLogin(event: APIGatewayProxyEventV2) {
     throw new HttpError(400, "id and firstName are required");
   }
 
-  const { token, user } = await loginOrCreateUser({
-    id: body.id,
-    firstName: body.firstName,
-    lastName: body.lastName,
-    username: body.username,
-  });
+  const { token, user } = await loginOrCreateUser(
+    {
+      id: body.id,
+      firstName: body.firstName,
+      lastName: body.lastName,
+      username: body.username,
+    },
+    { dev: true } // a dev user isn't in the club chat, so the session must not be re-checked against it
+  );
   return json(200, { token, user, isAdmin: isAdminId(user.userId) });
 }

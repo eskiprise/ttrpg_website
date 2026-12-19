@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MediaItem, MediaListResponse } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { PageShell } from "../components/PageShell";
 import { Band } from "../components/Band";
 import { MediaCarousel } from "../components/MediaCarousel";
@@ -13,9 +13,13 @@ export function About() {
   const [media, setMedia] = useState<MediaItem[]>([]);
 
   useEffect(() => {
-    apiFetch<MediaListResponse>("/media")
+    const controller = new AbortController();
+    apiFetch<MediaListResponse>("/media", { signal: controller.signal })
       .then((data) => setMedia(data.items))
-      .catch(() => setMedia([])); // the page still works fine with just the text
+      .catch((err) => {
+        if (!isAbortError(err)) setMedia([]); // the page still works fine with just the text
+      });
+    return () => controller.abort();
   }, []);
 
   return (

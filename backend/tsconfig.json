@@ -11,5 +11,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node", "aws-lambda"]
   },
-  "include": ["src"]
+  "include": ["src", "test"]
 }

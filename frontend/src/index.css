@@ -162,7 +162,8 @@
     font-size: 1rem;
   }
 
-  button {
+  button,
+  a.button {
     background: var(--ink);
     color: var(--bg);
     border: none;
@@ -172,21 +173,39 @@
     font-weight: 600;
     cursor: pointer;
   }
-  button:hover {
+  /* A link that looks like a button. `<a><button></button></a>` is invalid HTML (an
+     interactive element inside another) and gave keyboard users two tab stops per link;
+     this is just the link, dressed the same. A <button> gets these from the user agent. */
+  a.button {
+    /* A flex container stretches its items to one height (the two buttons of a row); the
+       label stays centred in whatever height that is. */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: inherit;
+    font-size: 1rem;
+  }
+  button:hover,
+  a.button:hover {
     background: var(--accent);
     color: var(--accent-ink);
+  }
+  a.button:hover {
+    text-decoration: none;
   }
   button:disabled {
     background: var(--surface-2);
     color: var(--ink-muted);
     cursor: not-allowed;
   }
-  button.secondary {
+  button.secondary,
+  a.button.secondary {
     background: transparent;
     border: 1px solid var(--border);
     color: var(--ink);
   }
-  button.secondary:hover {
+  button.secondary:hover,
+  a.button.secondary:hover {
     border-color: var(--accent);
     background: var(--surface-2);
   }

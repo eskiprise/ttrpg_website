@@ -2,12 +2,13 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { requireAdmin } from "../../lib/auth.js";
 import { getSettings, setAnonymizeToggle } from "../../lib/settings.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 
 export async function updateAnonymizeToggle(
   event: APIGatewayProxyEventV2
 ) {
   await requireAdmin(event);
-  const body = JSON.parse(event.body ?? "{}") as { anonymizeLoggedOutView?: boolean };
+  const body = parseJsonBody(event) as { anonymizeLoggedOutView?: boolean };
   if (typeof body.anonymizeLoggedOutView !== "boolean") {
     throw new HttpError(400, "anonymizeLoggedOutView (boolean) is required");
   }

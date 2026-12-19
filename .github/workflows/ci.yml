@@ -1,0 +1,53 @@
+name: CI
+
+# Type checks, lint, the test suite and both builds.
+#
+# develop (the dev site): runs here on every push, next to the deploy — dev is where a
+# broken change is allowed to show up, and a red ✗ here is the signal that one did.
+# main (production): the deploy workflows call this workflow first and deploy only if it
+# passes (`checks` in deploy-backend.yml / deploy-frontend.yml), so main has no push
+# trigger of its own — it would just run the same checks a second time.
+# Every pull request is checked too.
+on:
+  push:
+    branches: [develop]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# `github.workflow` is the *calling* workflow's name when this one is called, so the run
+# started by a deploy doesn't cancel — or get cancelled by — a push-triggered run on the
+# same ref (a cancelled check would silently skip the production deploy).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check (shared, frontend, backend — tests included)
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint --workspace frontend
+
+      - name: Tests
+        run: npm test
+
+      - name: Build the frontend
+        run: npm run build --workspace frontend
+
+      - name: Build the backend Lambda bundle
+        run: npm run build --workspace backend

@@ -62,6 +62,47 @@ npm run build:frontend   # tsc -b && vite build
 npm run build:backend    # esbuild bundle into backend/dist/api.js
 ```
 
+### Tests
+
+```bash
+npm test                # everything, once (~5 s)
+npm run test:watch      # re-runs what you change
+npm run test:coverage   # same, with a coverage report
+npx vitest run --project backend gameLog    # one project, files matching "gameLog"
+```
+
+[Vitest](https://vitest.dev), one run for the whole monorepo, three projects:
+
+| Project | Where | What it tests |
+|---|---|---|
+| `shared` | `shared/src/*.test.ts` | Title→system matching, slugs/transliteration, XP and level maths |
+| `backend` | `backend/test/*.test.ts` | The real Lambda handlers, called through the API router, against an in-memory DynamoDB |
+| `frontend` | `frontend/src/**/*.test.ts(x)` | Pure helpers, `useSeo`, the nav menu, whole pages and routing rendered in jsdom, and the prerender boot swap in `main.tsx` |
+
+**The backend tests don't touch AWS.** `backend/test/fakeDynamo.ts` stands in for DynamoDB
+(tables and indexes as in `aws_infra`), and `fakeTelegram.ts` for the Bot API; SSM is
+stubbed too. The fake database is as strict as production: it only allows GetItem,
+PutItem, DeleteItem, Query and Scan — the actions the API Lambda's IAM role grants. Code
+that starts using `UpdateItem` or `BatchWriteItem` fails its test, which is the cue to
+change the IAM policy in `aws_infra` first. Data builders are in `backend/test/data.ts`,
+and `harness.ts` has `call("GET /game-log", { query })`, session tokens, and signed
+Telegram payloads.
+
+**The frontend tests never reach a server either.** `src/test/api.ts` replaces `fetch`
+with a fake of the API (`mockApi({ "GET /game-systems": {...} })`; an endpoint nobody
+mocked answers 500 and shows up by name), and `src/test/render.tsx` renders the whole app
+at any path.
+
+**Known problems are written down as tests.** A test marked `it.fails(…)` with a
+`KNOWN ISSUE` comment describes the *correct* behaviour of something that is currently
+wrong. It passes while the bug exists; the day it's fixed, Vitest reports it as failing —
+that's the prompt to change `it.fails` to `it`.
+
+CI (`.github/workflows/ci.yml`) runs the type checks, lint, tests and both builds on every
+push to `develop` and every pull request. Production is gated by it: the deploy workflows
+call it on `main` and deploy only when it is green (on `develop` the deploy doesn't wait —
+the dev site is where a broken change may show up).
+
 ### Frontend environment variables
 
 All three come from Terraform outputs / config in `../aws_infra` — use the **dev**

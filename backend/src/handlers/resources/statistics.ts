@@ -10,8 +10,8 @@ import type {
 import { Tables, scanAll } from "../../lib/dynamo.js";
 import { json } from "../../lib/response.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
-import { shouldAnonymizeFor } from "../../lib/settings.js";
-import { nicknameFor } from "../../lib/nicknames.js";
+import { viewerFor } from "../../lib/settings.js";
+import { getNicknamer } from "../../lib/nicknames.js";
 import type { PollRecord, VoteRecord } from "./telegramGames.js";
 
 const LEADERBOARD_SIZE = 5;
@@ -70,7 +70,10 @@ function gamesPerMonth(polls: PollRecord[]): GameLogMonthlyCount[] {
     .sort((a, b) => a.month.localeCompare(b.month));
 }
 
-function topEntries(byUser: Map<number, Tally>): LeaderboardEntry[] {
+/** A leaderboard row before anonymizing: here the Telegram id is always known. */
+type KnownEntry = LeaderboardEntry & { telegramUserId: number };
+
+function topEntries(byUser: Map<number, Tally>): KnownEntry[] {
   return Array.from(byUser.values())
     .sort((a, b) => b.count - a.count)
     .slice(0, LEADERBOARD_SIZE)
@@ -193,10 +196,15 @@ export async function getClubStatistics(event: APIGatewayProxyEventV2) {
   // Game masters are public-facing club staff, so their names always show. Players
   // are not — a logged-out visitor sees the same generated nicknames the Game Log
   // uses, while a logged-in member sees real names.
-  const anonymize = await shouldAnonymizeFor(event);
-  const topPlayers = topEntries(playersByUser).map((entry) =>
-    anonymize ? { ...entry, displayName: nicknameFor(String(entry.telegramUserId)) } : entry
-  );
+  const { anonymize, loggedIn } = await viewerFor(event);
+  const nickname = anonymize ? await getNicknamer() : null;
+  // A guest never gets the Telegram id. With anonymizing on they get the nickname
+  // *instead of* it, not next to it: with the id anyone could look the person up, and the
+  // nickname would hide nothing.
+  const topPlayers: LeaderboardEntry[] = topEntries(playersByUser).map(({ telegramUserId, ...entry }) => {
+    const shown = nickname ? { ...entry, displayName: nickname(telegramUserId) } : entry;
+    return loggedIn ? { telegramUserId, ...shown } : shown;
+  });
 
   const statistics: ClubStatistics = {
     from,

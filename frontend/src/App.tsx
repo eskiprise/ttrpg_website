@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NavBar } from "./components/NavBar";
 import { SiteFooter } from "./components/SiteFooter";
-import { RequireAdmin, RequireAuth } from "./components/RequireAuth";
+import { RequireAdmin, RequireAuth, RequireTreasurer } from "./components/RequireAuth";
 import { Home } from "./pages/Home";
 import { About } from "./pages/About";
 import { GameMasters } from "./pages/GameMasters";
@@ -25,6 +26,7 @@ const Profile = lazy(() => import("./pages/Profile").then((m) => ({ default: m.P
 const AdminDashboard = lazy(() =>
   import("./pages/admin/AdminDashboard").then((m) => ({ default: m.AdminDashboard }))
 );
+const Treasurer = lazy(() => import("./pages/Treasurer").then((m) => ({ default: m.Treasurer })));
 const TelegramRoutes = lazy(() => import("./pages/telegram/TelegramRoutes"));
 
 function App() {
@@ -40,27 +42,30 @@ function App() {
     <div className="flex min-h-dvh flex-col">
       {!isTelegramApp && <NavBar />}
       <main className="flex-1">
-        <Suspense fallback={null}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/game-masters" element={<GameMasters />} />
-            <Route path="/game-masters/:userId" element={<GameMasterDetail />} />
-            <Route path="/game-systems" element={<GameSystems />} />
-            <Route path="/game-systems/:systemId" element={<GameSystemDetail />} />
-            <Route path="/game-log" element={<GameLog />} />
-            <Route path="/game-log/:pollId" element={<GameDetail />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/login" element={<Login />} />
-            {/* Public: the club's activity is the pitch to a stranger, and every figure
-                here already shows per-session on the Game Log. */}
-            <Route path="/statistics" element={<Statistics />} />
-            <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
-            <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
-            <Route path="/telegram/*" element={<TelegramRoutes />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={null}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/game-masters" element={<GameMasters />} />
+              <Route path="/game-masters/:userId" element={<GameMasterDetail />} />
+              <Route path="/game-systems" element={<GameSystems />} />
+              <Route path="/game-systems/:systemId" element={<GameSystemDetail />} />
+              <Route path="/game-log" element={<GameLog />} />
+              <Route path="/game-log/:pollId" element={<GameDetail />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/login" element={<Login />} />
+              {/* Public: the club's activity is the pitch to a stranger, and every figure
+                  here already shows per-session on the Game Log. */}
+              <Route path="/statistics" element={<Statistics />} />
+              <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+              <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
+              <Route path="/treasurer" element={<RequireTreasurer><Treasurer /></RequireTreasurer>} />
+              <Route path="/telegram/*" element={<TelegramRoutes />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
       {!isTelegramApp && <SiteFooter />}
     </div>

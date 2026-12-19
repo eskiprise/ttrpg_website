@@ -15,10 +15,13 @@ import {
 } from "@ttrpg-club/shared";
 import { ddb, scanAll, Tables } from "../../lib/dynamo.js";
 import { HttpError, json } from "../../lib/response.js";
+import { optionalText, parseJsonBody, requiredText } from "../../lib/request.js";
 import { optionalAuth, requireAdmin } from "../../lib/auth.js";
 import { presignImageUpload } from "../../lib/uploads.js";
 import { fetchVotesForPoll, summarize, type PollRecord } from "./telegramGames.js";
 
+const MAX_NAME_LENGTH = 100;
+const MAX_DESCRIPTION_LENGTH = 5000;
 const MAX_ALIASES = 20;
 const MAX_ALIAS_LENGTH = 60;
 const MAX_SLUG_LENGTH = 60;
@@ -211,9 +214,9 @@ interface GameSystemInput {
 
 export async function createGameSystem(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
-  const body = JSON.parse(event.body ?? "{}") as GameSystemInput;
-  const name = body.name?.trim();
-  if (!name) throw new HttpError(400, "name is required");
+  const body = parseJsonBody(event) as GameSystemInput;
+  const name = requiredText(body.name, "name", MAX_NAME_LENGTH);
+  const description = optionalText(body.description, "description", MAX_DESCRIPTION_LENGTH);
 
   const systemId = randomUUID();
   const others = await scanAll<GameSystem>(Tables.gameSystems());
@@ -232,7 +235,7 @@ export async function createGameSystem(event: APIGatewayProxyEventV2) {
     systemId,
     slug,
     name,
-    description: body.description ?? "",
+    description: description ?? "",
     displayIndex: body.displayIndex ?? 0,
     aliases: body.aliases === undefined ? [] : sanitizeAliases(body.aliases),
     imageUrl: body.imageUrl === undefined ? undefined : sanitizeImageUrl(body.imageUrl),
@@ -249,15 +252,16 @@ export async function updateGameSystem(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
   const systemId = event.pathParameters?.systemId;
   if (!systemId) throw new HttpError(400, "Missing systemId");
-  const body = JSON.parse(event.body ?? "{}") as GameSystemInput;
+  const body = parseJsonBody(event) as GameSystemInput;
 
   const existing = (
     await ddb.send(new GetCommand({ TableName: Tables.gameSystems(), Key: { systemId } }))
   ).Item as GameSystem | undefined;
   if (!existing) throw new HttpError(404, "Game system not found");
 
-  const name = body.name === undefined ? existing.name : body.name.trim();
+  const name = optionalText(body.name, "name", MAX_NAME_LENGTH) ?? existing.name;
   if (!name) throw new HttpError(400, "name cannot be empty");
+  const description = optionalText(body.description, "description", MAX_DESCRIPTION_LENGTH);
 
   // The first save fixes the slug the page has had so far (derived from the old name),
   // so renaming the system doesn't move its page. Changing the slug itself keeps the old
@@ -278,7 +282,7 @@ export async function updateGameSystem(event: APIGatewayProxyEventV2) {
     slug,
     // undefined drops the attribute (removeUndefinedValues) once nothing is left in it.
     previousSlugs: previousSlugs?.length ? previousSlugs : undefined,
-    ...(body.description !== undefined && { description: body.description }),
+    ...(description !== undefined && { description }),
     ...(body.displayIndex !== undefined && { displayIndex: body.displayIndex }),
     ...(body.aliases !== undefined && { aliases: sanitizeAliases(body.aliases) }),
     ...(body.imageUrl !== undefined && { imageUrl: sanitizeImageUrl(body.imageUrl) }),
@@ -299,6 +303,6 @@ export async function deleteGameSystem(event: APIGatewayProxyEventV2) {
 
 export async function getGameSystemImageUploadUrl(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
-  const body = JSON.parse(event.body ?? "{}") as { contentType?: string };
+  const body = parseJsonBody(event) as { contentType?: string };
   return json(200, await presignImageUpload("systems", body.contentType));
 }

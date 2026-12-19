@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { PublicGameMaster } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { PageShell } from "../components/PageShell";
 import { useSeo } from "../hooks/useSeo";
 
@@ -25,9 +25,13 @@ export function GameMasterDetail() {
 
   useEffect(() => {
     if (!userId) return;
-    apiFetch<{ gameMaster: PublicGameMaster }>(`/game-masters/${userId}`)
+    const controller = new AbortController();
+    apiFetch<{ gameMaster: PublicGameMaster }>(`/game-masters/${userId}`, { signal: controller.signal })
       .then((data) => setGm(data.gameMaster))
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err.message);
+      });
+    return () => controller.abort();
   }, [userId]);
 
   // One shell for all three states, rather than three copies of the container.

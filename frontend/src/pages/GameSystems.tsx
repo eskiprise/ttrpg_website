@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { GameSystemListResponse, GameSystemWithCount } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { PageShell } from "../components/PageShell";
 import { SystemCover } from "../components/SystemCover";
 import { useSeo } from "../hooks/useSeo";
@@ -21,9 +21,13 @@ export function GameSystems() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<GameSystemListResponse>("/game-systems")
+    const controller = new AbortController();
+    apiFetch<GameSystemListResponse>("/game-systems", { signal: controller.signal })
       .then((data) => setSystems(data.systems))
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err.message);
+      });
+    return () => controller.abort();
   }, []);
 
   /** Exact here, unlike the homepage — this page is the list of what we play. */

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { AvatarUploadUrlResponse, User } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { apiFetch, isAbortError } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../components/PageShell";
+import { useSeo } from "../hooks/useSeo";
 
 const AVATAR_CDN_BASE_URL = import.meta.env.VITE_AVATAR_CDN_BASE_URL ?? "";
 
 export function Profile() {
   const { t } = useTranslation();
+  useSeo({ title: t("seo.profile.title"), description: t("profile.title"), path: "/profile", noindex: true });
   const { idToken } = useAuth();
   const [user, setUser] = useState<User | null>(null);
   const [bio, setBio] = useState("");
@@ -20,14 +22,18 @@ export function Profile() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    apiFetch<{ user: User }>("/me", { token: idToken })
+    const controller = new AbortController();
+    apiFetch<{ user: User }>("/me", { token: idToken, signal: controller.signal })
       .then((data) => {
         setUser(data.user);
         setBio(data.user.bio ?? "");
         setContact(data.user.telegramOrViberContact ?? "");
         setAvatarUrl(data.user.profilePictureUrl);
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err.message);
+      });
+    return () => controller.abort();
   }, [idToken]);
 
   async function onSubmit(e: FormEvent) {

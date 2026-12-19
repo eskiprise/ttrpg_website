@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Role, User } from "@ttrpg-club/shared";
-import { apiFetch } from "../lib/api";
+import { AUTH_EXPIRED_EVENT, apiFetch, isAbortError } from "../lib/api";
 
 const SESSION_STORAGE_KEY = "ttrpg_session_token";
 
@@ -71,7 +71,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState({ ...EMPTY_STATE, loading: false });
       return;
     }
-    apiFetch<{ user: User; isAdmin: boolean }>("/me", { token })
+    const controller = new AbortController();
+    apiFetch<{ user: User; isAdmin: boolean }>("/me", { token, signal: controller.signal })
       .then((data) => {
         setState({
           loading: false,
@@ -81,10 +82,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           roles: data.user.roles ?? [],
         });
       })
-      .catch(() => {
+      .catch((err) => {
+        if (isAbortError(err)) return; // the provider went away, which says nothing about the session
         localStorage.removeItem(SESSION_STORAGE_KEY);
         setState({ ...EMPTY_STATE, loading: false });
       });
+    return () => controller.abort();
+  }, []);
+
+  // Any request made with the session that the API turns down — expired, or its owner left
+  // the club chat — ends it here, wherever in the app it happened.
+  useEffect(() => {
+    const onExpired = () => {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      setState({ ...EMPTY_STATE, loading: false });
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
   }, []);
 
   const value = useMemo<AuthContextValue>(

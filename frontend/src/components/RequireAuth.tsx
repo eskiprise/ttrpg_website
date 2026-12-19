@@ -12,6 +12,16 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** The treasurer's pages; an admin may open them too. */
+export function RequireTreasurer({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const { loading, idToken, isAdmin, roles } = useAuth();
+  if (loading) return <PageShell><p className="text-ink-muted">{t("common.loading")}</p></PageShell>;
+  if (!idToken) return <Navigate to="/login" replace />;
+  if (!isAdmin && !roles.includes("treasurer")) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
 export function RequireAdmin({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { loading, idToken, isAdmin } = useAuth();

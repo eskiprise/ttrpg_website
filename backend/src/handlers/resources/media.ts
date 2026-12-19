@@ -4,6 +4,7 @@ import { DeleteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { MediaItem, MediaListResponse } from "@ttrpg-club/shared";
 import { ddb, scanAll, Tables } from "../../lib/dynamo.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 import { requireAdmin } from "../../lib/auth.js";
 import { presignMediaUpload } from "../../lib/uploads.js";
 
@@ -18,7 +19,7 @@ export async function listMedia() {
 
 export async function getMediaUploadUrl(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
-  const body = JSON.parse(event.body ?? "{}") as { contentType?: string };
+  const body = parseJsonBody(event) as { contentType?: string };
   return json(200, await presignMediaUpload(body.contentType ?? "image/jpeg"));
 }
 
@@ -59,7 +60,7 @@ function sanitizeCaption(value: unknown): string | undefined {
  */
 export async function createMediaItem(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
-  const body = JSON.parse(event.body ?? "{}") as MediaInput;
+  const body = parseJsonBody(event) as MediaInput;
 
   const kind = body.kind;
   if (kind !== "photo" && kind !== "video") throw new HttpError(400, 'kind must be "photo" or "video"');
@@ -88,7 +89,7 @@ export async function updateMediaItem(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
   const mediaId = event.pathParameters?.mediaId;
   if (!mediaId) throw new HttpError(400, "Missing mediaId");
-  const body = JSON.parse(event.body ?? "{}") as MediaInput;
+  const body = parseJsonBody(event) as MediaInput;
 
   const existing = (
     await ddb.send(new GetCommand({ TableName: Tables.clubMedia(), Key: { mediaId } }))

@@ -3,6 +3,7 @@ import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { GameSystem } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody, requiredText } from "../../lib/request.js";
 import { verifyTelegramInitData } from "../../lib/telegramAuth.js";
 import {
   getClubChatId,
@@ -35,7 +36,7 @@ const RATING_OPTIONS = [
 const MAX_SESSION_NAME = 150;
 
 export async function createTelegramPoll(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as {
+  const body = parseJsonBody(event) as {
     initData?: string;
     systemId?: string;
     sessionName?: string;
@@ -45,18 +46,14 @@ export async function createTelegramPoll(event: APIGatewayProxyEventV2) {
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
 
-  const sessionName = body.sessionName?.trim();
-  if (!sessionName) throw new HttpError(400, "sessionName is required");
-  if (sessionName.length > MAX_SESSION_NAME) {
-    throw new HttpError(400, `sessionName must be at most ${MAX_SESSION_NAME} characters`);
-  }
-  if (!body.systemId) throw new HttpError(400, "systemId is required");
+  const sessionName = requiredText(body.sessionName, "sessionName", MAX_SESSION_NAME);
+  const systemId = requiredText(body.systemId, "systemId", 100);
 
   // The system comes from the site's own list, so the poll title always starts with a
   // name the session counter recognises (see createSystemMatcher in shared).
   const system = (
     await ddb.send(
-      new GetCommand({ TableName: Tables.gameSystems(), Key: { systemId: body.systemId } })
+      new GetCommand({ TableName: Tables.gameSystems(), Key: { systemId } })
     )
   ).Item as GameSystem | undefined;
   if (!system) throw new HttpError(404, "Game system not found");

@@ -24,6 +24,18 @@ export async function setAnonymizeToggle(value: boolean): Promise<void> {
   );
 }
 
+/**
+ * Who is asking, as far as the public endpoints care: whether they are logged in, and so
+ * whether they get nicknames (the site-wide toggle is on and they're not logged in).
+ * A logged-out visitor never gets other people's Telegram ids, toggle or not — the names
+ * may be public, the ids are not needed by anyone who isn't a member.
+ */
+export async function viewerFor(event: APIGatewayProxyEventV2): Promise<{ loggedIn: boolean; anonymize: boolean }> {
+  const [settings, auth] = await Promise.all([getSettings(), optionalAuth(event)]);
+  const loggedIn = auth !== null;
+  return { loggedIn, anonymize: settings.anonymizeLoggedOutView && !loggedIn };
+}
+
 /** Should a caller of a public endpoint see anonymized names? True only when the site-wide toggle is on AND the caller isn't logged in. */
 export async function shouldAnonymizeFor(event: APIGatewayProxyEventV2): Promise<boolean> {
   const settings = await getSettings();

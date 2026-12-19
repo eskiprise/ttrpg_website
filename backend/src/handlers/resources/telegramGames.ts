@@ -4,6 +4,7 @@ import type { TelegramGameDetail, TelegramGameSummary, TelegramGameVoter } from 
 import { ddb, Tables } from "../../lib/dynamo.js";
 import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 
 export interface PollRecord {
   pollId: string;
@@ -81,7 +82,7 @@ interface GamesRequestBody {
 }
 
 export async function getTelegramGamesPlayed(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as GamesRequestBody;
+  const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
@@ -116,7 +117,7 @@ export async function getTelegramGamesPlayed(event: APIGatewayProxyEventV2) {
 }
 
 export async function getTelegramGamesConducted(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as GamesRequestBody;
+  const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
@@ -140,7 +141,7 @@ export async function getTelegramGamesConducted(event: APIGatewayProxyEventV2) {
 }
 
 export async function getTelegramGamesAll(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as GamesRequestBody;
+  const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
@@ -162,7 +163,7 @@ export async function getTelegramGameVoters(event: APIGatewayProxyEventV2) {
   const pollId = event.pathParameters?.pollId;
   if (!pollId) throw new HttpError(400, "Missing pollId");
 
-  const body = JSON.parse(event.body ?? "{}") as GamesRequestBody;
+  const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");

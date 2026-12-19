@@ -3,6 +3,7 @@ import type { TelegramLeaderboardEntry, TelegramLeaderboards } from "@ttrpg-club
 import { Tables, scanAll } from "../../lib/dynamo.js";
 import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
+import { parseJsonBody } from "../../lib/request.js";
 
 interface PollRecord {
   pollId: string;
@@ -98,7 +99,7 @@ interface LeaderboardRequestBody {
 }
 
 export async function getTelegramLeaderboard(event: APIGatewayProxyEventV2) {
-  const body = JSON.parse(event.body ?? "{}") as LeaderboardRequestBody;
+  const body = parseJsonBody(event) as LeaderboardRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
   const user = await verifyTelegramInitData(body.initData);
   if (!user) throw new HttpError(401, "Invalid or expired Telegram session");

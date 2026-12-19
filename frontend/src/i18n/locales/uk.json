@@ -18,12 +18,21 @@
     "themeDay": "День",
     "themeNight": "Ніч",
     "themeToDay": "Перемкнути на денну тему",
-    "themeToNight": "Перемкнути на нічну тему"
+    "themeToNight": "Перемкнути на нічну тему",
+    "treasurer": "Скарбник"
   },
   "common": {
     "loading": "Завантаження…",
     "somethingWrong": "Щось пішло не так",
-    "cancel": "Скасувати"
+    "cancel": "Скасувати",
+    "networkError": "Немає зв'язку із сервером. Перевірте інтернет і спробуйте ще раз.",
+    "timeout": "Сервер не відповідає. Спробуйте ще раз за хвилину."
+  },
+  "crash": {
+    "title": "Щось пішло не так",
+    "body": "Сторінка не змогла завантажитись. Зазвичай допомагає оновити її.",
+    "reload": "Оновити сторінку",
+    "home": "На головну"
   },
   "notFound": {
     "title": "Сторінку не знайдено",
@@ -303,7 +312,33 @@
     "mediaCaptionPlaceholder": "Підпис (необов'язково)",
     "mediaMoveUp": "Пересунути вище",
     "mediaMoveDown": "Пересунути нижче",
-    "confirmDeleteMedia": "Видалити цей файл? Дію не можна скасувати."
+    "confirmDeleteMedia": "Видалити цей файл? Дію не можна скасувати.",
+    "treasurerCheckbox": "Скарбник"
+  },
+  "treasurer": {
+    "title": "Гравці за місяць",
+    "intro": "Хто грав у вибраному місяці: усі, хто проголосував за гру (майстер у власній грі не рахується). Кожен вносить однакову суму, скільки б ігор не зіграв. Місяць рахується за київським часом.",
+    "prevMonth": "Попередній місяць",
+    "nextMonth": "Наступний місяць",
+    "feeLabel": "Внесок за місяць, ₴",
+    "feePlaceholder": "напр. 500",
+    "players_one": "{{count}} гравець",
+    "players_few": "{{count}} гравці",
+    "players_many": "{{count}} гравців",
+    "players_other": "{{count}} гравців",
+    "games_one": "{{count}} гра",
+    "games_few": "{{count}} гри",
+    "games_many": "{{count}} ігор",
+    "games_other": "{{count}} ігор",
+    "total": "Разом зібрати: {{amount}}",
+    "none": "У цьому місяці ще ніхто не грав.",
+    "copy": "Скопіювати список",
+    "copied": "Скопійовано",
+    "showGames": "Які ігри",
+    "expandAll": "Розгорнути всі ігри",
+    "collapseAll": "Згорнути всі ігри",
+    "listTitle": "Гравці за {{month}}: {{players}}, {{games}}",
+    "listTotal": "Разом: {{amount}}"
   },
   "statistics": {
     "eyebrow": "Цифри клубу",
@@ -453,6 +488,10 @@
       "description": "Гра «{{title}}» у клубі настільних рольових ігор у Вінниці. Майстер гри: {{gm}}."
     },
     "statistics": { "title": "Статистика клубу — Dice & Adventures Club" },
-    "signup": { "title": "Приєднатися до клубу — Dice & Adventures Club" }
+    "signup": { "title": "Приєднатися до клубу — Dice & Adventures Club" },
+    "login": { "title": "Вхід — Dice & Adventures Club" },
+    "profile": { "title": "Мій профіль — Dice & Adventures Club" },
+    "admin": { "title": "Адміністрування — Dice & Adventures Club" },
+    "treasurer": { "title": "Гравці за місяць — Dice & Adventures Club" }
   }
 }

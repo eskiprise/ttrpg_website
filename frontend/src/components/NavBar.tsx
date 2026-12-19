@@ -49,7 +49,7 @@ function useDismissibleDetails() {
  * Profile, Admin and Log out behind one button. Spread across the bar they didn't fit
  * next to the full wordmark and the join CTA, and squeezed the page links onto two lines.
  */
-function AccountMenu({ isAdmin, logout }: { isAdmin: boolean; logout: () => void }) {
+function AccountMenu({ isAdmin, isTreasurer, logout }: { isAdmin: boolean; isTreasurer: boolean; logout: () => void }) {
   const { t } = useTranslation();
   const ref = useDismissibleDetails();
 
@@ -63,6 +63,7 @@ function AccountMenu({ isAdmin, logout }: { isAdmin: boolean; logout: () => void
       </summary>
       <div className="absolute right-0 z-20 mt-2 flex w-44 flex-col gap-2 rounded-xl border border-border bg-surface p-3 shadow-lg">
         <NavLink to="/profile" className={linkClass}>{t("nav.profile")}</NavLink>
+        {isTreasurer && <NavLink to="/treasurer" className={linkClass}>{t("nav.treasurer")}</NavLink>}
         {isAdmin && <NavLink to="/admin" className={linkClass}>{t("nav.admin")}</NavLink>}
         <button type="button" className="secondary mt-1 text-sm" onClick={logout}>{t("nav.logOut")}</button>
       </div>
@@ -71,8 +72,10 @@ function AccountMenu({ isAdmin, logout }: { isAdmin: boolean; logout: () => void
 }
 
 export function NavBar() {
-  const { idToken, isAdmin, logout } = useAuth();
+  const { idToken, isAdmin, roles, logout } = useAuth();
   const { t } = useTranslation();
+  // Admins see the treasurer's page too, so they can check it before handing the role out.
+  const isTreasurer = isAdmin || roles.includes("treasurer");
   const mobileMenuRef = useDismissibleDetails();
 
   const primaryLinks = (
@@ -112,11 +115,9 @@ export function NavBar() {
           href={CLUB_TELEGRAM_URL}
           target="_blank"
           rel="noreferrer"
-          className="ml-auto flex-shrink-0 hover:no-underline lg:order-last lg:ml-0"
+          className="button ml-auto flex-shrink-0 text-sm whitespace-nowrap max-[360px]:px-3 lg:order-last lg:ml-0"
         >
-          <button type="button" className="text-sm whitespace-nowrap max-[360px]:px-3">
-            {t("nav.joinCta")}
-          </button>
+          {t("nav.joinCta")}
         </a>
 
         <details ref={mobileMenuRef} className="relative flex-shrink-0 lg:hidden">
@@ -125,6 +126,7 @@ export function NavBar() {
           </summary>
           <div className="absolute right-0 z-20 mt-2 flex w-56 flex-col gap-1 rounded-xl border border-border bg-surface p-3 shadow-lg">
             {primaryLinks}
+            {isTreasurer && <NavLink to="/treasurer" className={linkClass}>{t("nav.treasurer")}</NavLink>}
             {isAdmin && <NavLink to="/admin" className={linkClass}>{t("nav.admin")}</NavLink>}
             {idToken ? (
               <NavLink to="/profile" className={linkClass}>{t("nav.profile")}</NavLink>
@@ -143,7 +145,7 @@ export function NavBar() {
         <div className="hidden flex-shrink-0 items-center gap-4 lg:flex">
           <ThemeToggle />
           {idToken ? (
-            <AccountMenu isAdmin={isAdmin} logout={logout} />
+            <AccountMenu isAdmin={isAdmin} isTreasurer={isTreasurer} logout={logout} />
           ) : (
             <NavLink to="/login" className={linkClass}>{t("nav.logIn")}</NavLink>
           )}

@@ -30,6 +30,7 @@ import {
   acknowledgeSignupRequest,
 } from "./resources/adminSignup.js";
 import { updateAnonymizeToggle } from "./resources/settings.js";
+import { listMonthlyPlayers } from "./resources/treasurer.js";
 import { listUsers, updateUserRoles } from "./resources/adminUsers.js";
 import { listMembers } from "./resources/members.js";
 import { getClubStatistics } from "./resources/statistics.js";
@@ -97,6 +98,8 @@ const routes: Record<string, RouteHandler> = {
 
   "PATCH /admin/settings/anonymize-toggle": updateAnonymizeToggle,
 
+  "GET /treasurer/players": listMonthlyPlayers,
+
   "GET /admin/users": listUsers,
   "PATCH /admin/users/{userId}/roles": updateUserRoles,
 
@@ -131,6 +134,24 @@ function resolveAllowedOrigin(requestOrigin: string | undefined): string {
   return ALLOWED_ORIGINS[0] ?? "*";
 }
 
+/**
+ * Public read-only pages whose answer is the same for every logged-out visitor, so a
+ * browser may keep it for a minute instead of asking again — the home page makes four of
+ * these calls, and each one scans a table. Not the comments (a visitor who has just
+ * posted one expects to see it) and nothing a member or an admin sees.
+ */
+const PUBLIC_CACHEABLE = new Set([
+  "GET /game-systems",
+  "GET /game-systems/{systemId}",
+  "GET /game-masters",
+  "GET /game-masters/{userId}",
+  "GET /game-log",
+  "GET /game-log/{pollId}",
+  "GET /statistics",
+  "GET /media",
+]);
+const PUBLIC_CACHE_SECONDS = 60;
+
 export const handler: APIGatewayProxyHandlerV2 = async (
   event
 ) => {
@@ -141,11 +162,19 @@ export const handler: APIGatewayProxyHandlerV2 = async (
   } catch (err) {
     result = errorResponse(err);
   }
+
+  const cacheable = result.statusCode === 200 && PUBLIC_CACHEABLE.has(event.routeKey);
+  // Only the logged-out answer is kept: a member's (real names) is never stored, and a
+  // cache must not hand one kind to the other — Vary says the answer depends on both the
+  // Authorization header and the Origin it was reflected for.
+  const loggedOut = !(event.headers?.authorization ?? event.headers?.Authorization);
   return {
     ...result,
     headers: {
       ...result.headers,
       "Access-Control-Allow-Origin": resolveAllowedOrigin(event.headers?.origin),
+      Vary: cacheable ? "Origin, Authorization" : "Origin",
+      ...(cacheable && loggedOut && { "Cache-Control": `public, max-age=${PUBLIC_CACHE_SECONDS}` }),
     },
   };
 };
