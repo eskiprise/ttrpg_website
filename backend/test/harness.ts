@@ -4,6 +4,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { afterEach, beforeEach, vi } from "vitest";
 import { handler } from "../src/handlers/api";
 import { ddb } from "../src/lib/dynamo";
+import { resetVotesCache } from "../src/handlers/resources/telegramGames";
 import { resetMembershipCache } from "../src/lib/auth";
 import { signSession } from "../src/lib/session";
 import { FakeDynamo } from "./fakeDynamo";
@@ -137,6 +138,7 @@ export function useBackendFakes(): { db: FakeDynamo; telegram: FakeTelegram } {
     telegram.reset();
     activeTelegram = telegram;
     resetMembershipCache();
+    resetVotesCache();
     vi.spyOn(ddb, "send").mockImplementation(((command: never) => db.send(command)) as never);
     vi.spyOn(SSMClient.prototype, "send").mockImplementation((async (command: unknown) => {
       if (!(command instanceof GetParameterCommand)) throw new Error("FakeSsm: only GetParameter is supported");

@@ -1,7 +1,7 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { GetCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import type { TelegramGameDetail, TelegramGameSummary, TelegramGameVoter } from "@ttrpg-club/shared";
-import { ddb, Tables } from "../../lib/dynamo.js";
+import { ddb, scanAll, Tables } from "../../lib/dynamo.js";
 import { requireClubMember } from "../../lib/auth.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
@@ -38,8 +38,65 @@ export async function fetchVotesForPoll(pollId: string): Promise<VoteRecord[]> {
   return (result.Items ?? []) as VoteRecord[];
 }
 
+/**
+ * How long the club's votes are reused. Every vote is written by the poll bot, never by
+ * this API, so nothing here can tell when one arrives — a minute is the longest a new
+ * rating takes to show up in the lists below. (Public pages are cached by browsers for
+ * a minute anyway.)
+ */
+const VOTES_CACHE_MS = 60_000;
+
+interface VotesSnapshot {
+  all: readonly VoteRecord[];
+  byPoll: ReadonlyMap<string, readonly VoteRecord[]>;
+}
+
+let snapshot: { loadedAt: number; loading: Promise<VotesSnapshot> } | undefined;
+
+/**
+ * Every vote of every game, read with ONE Scan instead of a Query per game, and reused
+ * for a minute — however many people ask in that time. Concurrent first requests share
+ * the one read, and a failed read is never kept. The result is shared: callers must not
+ * change it. Single-game reads (a game's own page, its voters) still use
+ * fetchVotesForPoll, which is always fresh.
+ */
+function loadVotes(): Promise<VotesSnapshot> {
+  if (snapshot && Date.now() - snapshot.loadedAt < VOTES_CACHE_MS) return snapshot.loading;
+
+  const loading = scanAll<VoteRecord>(Tables.telegramRatingVotes()).then((all) => {
+    const byPoll = new Map<string, VoteRecord[]>();
+    for (const vote of all) {
+      const forPoll = byPoll.get(vote.pollId);
+      if (forPoll) forPoll.push(vote);
+      else byPoll.set(vote.pollId, [vote]);
+    }
+    return { all, byPoll };
+  });
+  const entry = { loadedAt: Date.now(), loading };
+  snapshot = entry;
+  loading.catch(() => {
+    if (snapshot === entry) snapshot = undefined;
+  });
+  return loading;
+}
+
+/** All votes, as one list (for totals across games). Shared — don't change it. */
+export async function fetchAllVotes(): Promise<readonly VoteRecord[]> {
+  return (await loadVotes()).all;
+}
+
+/** All votes grouped by game; a game nobody rated has no entry. Shared — don't change it. */
+export async function fetchVotesByPoll(): Promise<ReadonlyMap<string, readonly VoteRecord[]>> {
+  return (await loadVotes()).byPoll;
+}
+
+/** For tests: forget the votes that were read. */
+export function resetVotesCache(): void {
+  snapshot = undefined;
+}
+
 /** `callerUserId` is null for a public (non-Telegram) caller, who has no "my rating" of their own. */
-export function summarize(poll: PollRecord, votes: VoteRecord[], callerUserId: number | null): TelegramGameSummary {
+export function summarize(poll: PollRecord, votes: readonly VoteRecord[], callerUserId: number | null): TelegramGameSummary {
   const ratings = votes.map((v) => v.rating);
   const averageScore = ratings.length ? ratings.reduce((sum, r) => sum + r, 0) / ratings.length : null;
   const myVote = callerUserId !== null ? votes.find((v) => v.telegramUserId === callerUserId) : undefined;
@@ -149,9 +206,8 @@ export async function getTelegramGamesAll(event: APIGatewayProxyEventV2) {
   const pollsResult = await ddb.send(new ScanCommand({ TableName: Tables.telegramRatingPolls() }));
   const polls = (pollsResult.Items ?? []) as PollRecord[];
 
-  const games = await Promise.all(
-    polls.map(async (poll) => summarize(poll, await fetchVotesForPoll(poll.pollId), user.id))
-  );
+  const votesByPoll = await fetchVotesByPoll();
+  const games = polls.map((poll) => summarize(poll, votesByPoll.get(poll.pollId) ?? [], user.id));
 
   const filtered = games.filter((g) => withinRange(g.createdAt, body.from, body.to));
   return json(200, { games: sortNewestFirst(filtered) });

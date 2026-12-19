@@ -14,7 +14,7 @@ import { ddb, Tables, scanAll } from "../../lib/dynamo.js";
 import { shouldAnonymizeFor } from "../../lib/settings.js";
 import { getNicknamer } from "../../lib/nicknames.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
-import { fetchVotesForPoll, summarize, type PollRecord } from "./telegramGames.js";
+import { fetchVotesByPoll, fetchVotesForPoll, summarize, type PollRecord } from "./telegramGames.js";
 import { getUser } from "../../lib/users.js";
 import { requireAdmin } from "../../lib/auth.js";
 import { HttpError, json } from "../../lib/response.js";
@@ -151,12 +151,12 @@ export async function listGameLog(event: APIGatewayProxyEventV2) {
 
   // Votes only feed a game's score and player count. Date/GM/system ordering and filtering
   // come from the poll record itself, so unless the request sorts or filters by score,
-  // votes are fetched for the requested page alone — not one Query per poll, which took
-  // ~2s once the club had a couple of hundred.
+  // votes are fetched for the requested page alone. When it does need every game's votes
+  // they come from one shared Scan (see fetchVotesByPoll) — a Query per poll took ~2s
+  // once the club had a couple of hundred.
   const needsAllVotes = sortBy === "score" || minScore !== undefined || maxScore !== undefined;
-  const allGames = needsAllVotes
-    ? await Promise.all(polls.map(async (poll) => summarize(poll, await fetchVotesForPoll(poll.pollId), null)))
-    : polls.map((poll) => summarize(poll, [], null));
+  const votesByPoll = needsAllVotes ? await fetchVotesByPoll() : null;
+  const allGames = polls.map((poll) => summarize(poll, votesByPoll?.get(poll.pollId) ?? [], null));
 
   let filtered = allGames;
   if (minScore !== undefined) filtered = filtered.filter((g) => g.averageScore !== null && g.averageScore >= minScore);

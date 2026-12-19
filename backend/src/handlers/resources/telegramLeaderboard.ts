@@ -5,6 +5,7 @@ import { requireClubMember } from "../../lib/auth.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody } from "../../lib/request.js";
+import { fetchAllVotes } from "./telegramGames.js";
 
 interface PollRecord {
   pollId: string;
@@ -13,15 +14,6 @@ interface PollRecord {
   creatorFirstName?: string;
   creatorLastName?: string;
   creatorUsername?: string;
-}
-
-interface VoteRecord {
-  pollId: string;
-  telegramUserId: number;
-  firstName?: string;
-  lastName?: string;
-  username?: string;
-  answeredAt?: string;
 }
 
 /**
@@ -105,7 +97,7 @@ export async function getTelegramLeaderboard(event: APIGatewayProxyEventV2) {
   const user = await requireClubMember(body.initData);
 
   const [votes, polls] = await Promise.all([
-    scanAll<VoteRecord>(Tables.telegramRatingVotes()),
+    fetchAllVotes(),
     scanAll<PollRecord>(Tables.telegramRatingPolls()),
   ]);
 
