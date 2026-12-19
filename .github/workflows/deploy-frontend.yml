@@ -23,7 +23,17 @@ env:
   AWS_REGION: eu-west-2
 
 jobs:
+  # Production only: the same checks CI runs, and the deploy below needs them to pass.
+  # On develop this job is skipped and the deploy goes ahead at once — dev may break.
+  checks:
+    if: github.ref_name == 'main'
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: checks
+    # `checks` is skipped on develop, which would normally skip this job too: the explicit
+    # condition lets it run when the checks were skipped or passed, and not when they failed.
+    if: ${{ !cancelled() && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
     # develop -> the "development" GitHub Environment (dev bucket/distribution/bot),
     # main -> "production" — each environment holds its own set of vars below.

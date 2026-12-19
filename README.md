@@ -99,7 +99,9 @@ wrong. It passes while the bug exists; the day it's fixed, Vitest reports it as 
 that's the prompt to change `it.fails` to `it`.
 
 CI (`.github/workflows/ci.yml`) runs the type checks, lint, tests and both builds on every
-push and pull request.
+push to `develop` and every pull request. Production is gated by it: the deploy workflows
+call it on `main` and deploy only when it is green (on `develop` the deploy doesn't wait —
+the dev site is where a broken change may show up).
 
 ### Frontend environment variables
 
