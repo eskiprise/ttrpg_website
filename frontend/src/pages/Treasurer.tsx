@@ -14,8 +14,6 @@ import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../components/PageShell";
 import { useSeo } from "../hooks/useSeo";
 
-/** The bot that writes to the treasurers: the same one people log in with. */
-const BOT_USERNAME = import.meta.env.VITE_TELEGRAM_BOT_USERNAME;
 /** The club's calendar: the API decides which month a game is in by Kyiv time, so dates are shown in it too. */
 const TIME_ZONE = "Europe/Kiev";
 
@@ -34,6 +32,8 @@ function parseFee(text: string): number | null {
 export function Treasurer() {
   const { t, i18n } = useTranslation();
   const { idToken } = useAuth();
+  /** The bot that writes to the treasurers: the same one people log in with. Unset on a build that has none. */
+  const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME;
   useSeo({ title: t("seo.treasurer.title"), description: t("treasurer.intro"), path: "/treasurer", noindex: true });
 
   const thisMonth = monthOf(new Date());
@@ -154,8 +154,8 @@ export function Treasurer() {
       <p className="mt-3 text-ink-muted">{t("treasurer.intro")}</p>
       <p className="mt-2 text-sm text-ink-muted">
         {t("treasurer.autoReport")}{" "}
-        {BOT_USERNAME && (
-          <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
+        {botUsername && (
+          <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">
             {t("treasurer.openBot")}
           </a>
         )}
@@ -236,8 +236,8 @@ export function Treasurer() {
           {telegramStatus === "not-started" && (
             <p className="mt-2 text-sm text-accent" role="alert">
               {t("treasurer.notStarted")}{" "}
-              {BOT_USERNAME && (
-                <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
+              {botUsername && (
+                <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">
                   {t("treasurer.openBot")}
                 </a>
               )}

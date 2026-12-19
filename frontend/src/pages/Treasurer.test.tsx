@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fail, mockApi, type Handler, type MockedApi } from "../test/api";
 import { loginAs, renderApp } from "../test/render";
 
@@ -541,6 +541,9 @@ describe("Treasurer — the fee lives on the server", () => {
 });
 
 describe("Treasurer — sending the list to myself in Telegram", () => {
+  // The bot's name comes from the build's environment, which a developer's machine has and CI does not: say it here.
+  beforeEach(() => vi.stubEnv("VITE_TELEGRAM_BOT_USERNAME", "club_test_bot"));
+  afterEach(() => vi.unstubAllEnvs());
   const send = () => screen.getByRole("button", { name: "Надіслати мені в Telegram" });
   const postsOf = (api: MockedApi) => api.fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).includes("/treasurer/report/send-to-me"));
 
@@ -583,7 +586,7 @@ describe("Treasurer — sending the list to myself in Telegram", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Бот не може вам написати: відкрийте бота й натисніть Start");
-    expect(within(alert).getByRole("link", { name: "Відкрити бота" })).toHaveAttribute("href", expect.stringMatching(/^https:\/\/t\.me\/\w+$/));
+    expect(within(alert).getByRole("link", { name: "Відкрити бота" })).toHaveAttribute("href", "https://t.me/club_test_bot");
     expect(screen.queryByText(/Надіслано\./)).not.toBeInTheDocument();
   });
 
@@ -643,7 +646,20 @@ describe("Treasurer — sending the list to myself in Telegram", () => {
     await screen.findByText("Олена Перша");
     const note = screen.getByText(/Першого числа вранці бот сам надсилає список/);
     expect(note).toHaveTextContent("кожному, хто має роль скарбника");
-    expect(within(note).getByRole("link", { name: "Відкрити бота" })).toBeInTheDocument();
+    expect(within(note).getByRole("link", { name: "Відкрити бота" })).toHaveAttribute("href", "https://t.me/club_test_bot");
+  });
+
+  it("links to no bot at all when the build has none configured, rather than to a made-up address", async () => {
+    vi.stubEnv("VITE_TELEGRAM_BOT_USERNAME", "");
+    treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: false } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.click(send());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Бот не може вам написати");
+    expect(screen.queryByRole("link", { name: "Відкрити бота" })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href*="t.me/undefined"], a[href="https://t.me/"]')).toBeNull();
   });
 });
 
