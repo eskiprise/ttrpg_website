@@ -75,7 +75,8 @@ describe("Treasurer — who may open it", () => {
     treasurerApi();
     await renderApp("/treasurer");
     await screen.findByRole("heading", { level: 1 });
-    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+    // The tags are written by an effect that can run just after the heading shows up.
+    await waitFor(() => expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex"));
     expect(document.title).toBe("Гравці за місяць — Dice & Adventures Club");
   });
 });

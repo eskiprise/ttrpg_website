@@ -95,7 +95,8 @@ describe("GameSystemDetail", () => {
       await renderApp("/game-systems/nope");
 
       expect(await screen.findByText("Такої системи немає — можливо, її прибрали.")).toBeInTheDocument();
-      expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+      // The tag is written by an effect that can run just after the text shows up.
+      await waitFor(() => expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex"));
     });
 
     it("shows the API's own message for any other failure", async () => {
