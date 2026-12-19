@@ -12,7 +12,7 @@ import { json } from "../../lib/response.js";
 import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { viewerFor } from "../../lib/settings.js";
 import { getNicknamer } from "../../lib/nicknames.js";
-import type { PollRecord, VoteRecord } from "./telegramGames.js";
+import { fetchAllVotes, type PollRecord, type VoteRecord } from "./telegramGames.js";
 
 const LEADERBOARD_SIZE = 5;
 
@@ -100,7 +100,7 @@ export async function getClubStatistics(event: APIGatewayProxyEventV2) {
 
   const [allPolls, allVotes, systems] = await Promise.all([
     scanAll<PollRecord>(Tables.telegramRatingPolls()),
-    scanAll<VoteRecord>(Tables.telegramRatingVotes()),
+    fetchAllVotes(),
     systemId ? scanAll<GameSystem>(Tables.gameSystems()) : Promise.resolve<GameSystem[]>([]),
   ]);
   const matchSystem = systemId ? createSystemMatcher(systems) : null;

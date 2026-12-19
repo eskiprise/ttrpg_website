@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@ttrpg-club/shared";
 import { user } from "./data";
 import {
@@ -186,6 +186,7 @@ describe("sessions (Authorization: Bearer …)", () => {
 
 describe("Telegram Mini App initData", () => {
   const stats = (initData?: string) => call("POST /telegram/stats", { body: { initData } });
+  beforeEach(() => telegram.addMember(4242)); // a signed caller is served only if they are in the club chat (see telegram.test.ts)
 
   it("accepts a correctly signed initData", async () => {
     const res = await stats(signedInitData({ id: 4242, first_name: "Олена", last_name: "Гравчиня" }));

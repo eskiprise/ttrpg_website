@@ -20,7 +20,8 @@ import {
   POLL_RATING_MIN,
 } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
-import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
+import { requireClubMember } from "../../lib/auth.js";
+import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { optionalText, parseJsonBody, requiredText } from "../../lib/request.js";
 import type { PollRecord } from "./telegramGames.js";
@@ -56,8 +57,7 @@ export async function getTelegramStats(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
 
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const [result, conductedResult] = await Promise.all([
     ddb.send(
@@ -168,8 +168,7 @@ export async function getTelegramFeedbackEligibility(event: APIGatewayProxyEvent
   if (!body.initData) throw new HttpError(400, "initData is required");
   const pollId = requiredText(body.pollId, "pollId", MAX_ID_LENGTH);
 
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const [eligible, alreadySubmitted] = await Promise.all([
     hasVotedOnPoll(pollId, user.id),
@@ -200,8 +199,7 @@ export async function postTelegramFeedback(event: APIGatewayProxyEventV2) {
     throw new HttpError(400, `Ratings must be between ${POLL_RATING_MIN} and ${POLL_RATING_MAX}`);
   }
 
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   if (!(await hasVotedOnPoll(pollId, user.id))) {
     throw new HttpError(403, "You must vote on this session before leaving extended feedback");
@@ -258,8 +256,7 @@ interface FeedbackRecord {
 export async function getMyFeedback(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const pollsResult = await ddb.send(
     new QueryCommand({
@@ -324,8 +321,7 @@ export async function getTelegramAchievements(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as { initData?: string };
   if (!body.initData) throw new HttpError(400, "initData is required");
 
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const [playerLevel, unlockedResult] = await Promise.all([
     getPlayerLevelRow(user.id),

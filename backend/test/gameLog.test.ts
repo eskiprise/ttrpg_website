@@ -240,13 +240,14 @@ describe("GET /game-log — the list", () => {
       ]);
     });
 
-    it("reads every game's votes when sorting or filtering by score — it has to", async () => {
+    it("reads every game's votes when sorting or filtering by score — in one Scan, not a Query per game", async () => {
       seedLog();
       await log({ sortBy: "score" });
-      expect(voteQueries()).toBe(4);
+      expect(voteQueries()).toBe(0);
+      expect(db.count("Scan", "rating_votes")).toBe(1);
       db.calls = [];
       await log({ minScore: "7" });
-      expect(voteQueries()).toBe(4);
+      expect(db.count("Scan", "rating_votes")).toBe(0); // the minute's votes are reused
     });
 
     it("does not read the systems table unless the request needs it", async () => {

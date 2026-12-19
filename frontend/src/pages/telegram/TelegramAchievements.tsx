@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { AchievementTier, TelegramAchievementStatus } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 import { useRefetchOnVisible } from "./useRefetchOnVisible";
 
 type LoadState =
@@ -75,7 +76,7 @@ export function TelegramAchievements() {
         setState({ status: "ready", achievements: data.achievements });
       })
       .catch((err) =>
-        setState({ status: "error", message: err instanceof Error ? err.message : t("common.somethingWrong") })
+        setState({ status: "error", message: miniAppErrorText(err, t) })
       );
   }, []);
 

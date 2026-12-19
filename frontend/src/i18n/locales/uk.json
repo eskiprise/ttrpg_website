@@ -316,16 +316,16 @@
     "treasurerCheckbox": "Скарбник"
   },
   "treasurer": {
-    "title": "Гравці за місяць",
-    "intro": "Хто грав у вибраному місяці: усі, хто проголосував за гру (майстер у власній грі не рахується). Кожен вносить однакову суму, скільки б ігор не зіграв. Місяць рахується за київським часом.",
+    "title": "Учасники за місяць",
+    "intro": "Хто брав участь у іграх вибраного місяця: гравці (усі, хто проголосував за гру) і майстри, які їх провели. Кожен вносить однакову суму, скільки б ігор не було. Гра, в якій ніхто не грав, не рахується. Місяць рахується за київським часом.",
     "prevMonth": "Попередній місяць",
     "nextMonth": "Наступний місяць",
     "feeLabel": "Внесок за місяць, ₴",
     "feePlaceholder": "напр. 500",
-    "players_one": "{{count}} гравець",
-    "players_few": "{{count}} гравці",
-    "players_many": "{{count}} гравців",
-    "players_other": "{{count}} гравців",
+    "players_one": "{{count}} учасник",
+    "players_few": "{{count}} учасники",
+    "players_many": "{{count}} учасників",
+    "players_other": "{{count}} учасників",
     "games_one": "{{count}} гра",
     "games_few": "{{count}} гри",
     "games_many": "{{count}} ігор",
@@ -334,10 +334,12 @@
     "none": "У цьому місяці ще ніхто не грав.",
     "copy": "Скопіювати список",
     "copied": "Скопійовано",
+    "master": "Майстер",
+    "ranIt": "як майстер",
     "showGames": "Які ігри",
     "expandAll": "Розгорнути всі ігри",
     "collapseAll": "Згорнути всі ігри",
-    "listTitle": "Гравці за {{month}}: {{players}}, {{games}}",
+    "listTitle": "Учасники за {{month}}: {{players}}, {{games}}",
     "listTotal": "Разом: {{amount}}"
   },
   "statistics": {
@@ -396,6 +398,7 @@
     "createPollAnother": "Створити ще одне",
     "createPollNotMember": "Створювати опитування можуть лише учасники чату клубу.",
     "sessionExpired": "Сесія застаріла. Закрийте й відкрийте додаток знову — і спробуйте ще раз.",
+    "membersOnly": "Mini App доступний лише учасникам чату клубу. Приєднайтесь до чату й відкрийте його знову.",
     "createPollNoSystems": "Систем ще немає — спершу адміністратор має додати їх на сайті.",
     "totalRatings": "Оцінено ігор",
     "averageRating": "Ваша середня оцінка",
@@ -492,6 +495,6 @@
     "login": { "title": "Вхід — Dice & Adventures Club" },
     "profile": { "title": "Мій профіль — Dice & Adventures Club" },
     "admin": { "title": "Адміністрування — Dice & Adventures Club" },
-    "treasurer": { "title": "Гравці за місяць — Dice & Adventures Club" }
+    "treasurer": { "title": "Учасники за місяць — Dice & Adventures Club" }
   }
 }

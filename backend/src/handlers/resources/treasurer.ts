@@ -27,7 +27,7 @@ export function kyivMonth(iso: string): string | null {
 
 interface Tally {
   telegramUserId: number;
-  /** Newest vote seen, so the name and username shown are the person's current ones. */
+  /** Newest record seen (a vote, or a poll the person ran), so the name and username shown are the person's current ones. */
   latestAt: string;
   firstName: string;
   lastName: string;
@@ -35,10 +35,22 @@ interface Tally {
   games: MonthlyPlayer["games"];
 }
 
+/** The parts of a name that both a vote and a poll's creator fields carry. */
+interface Who {
+  firstName?: string | null;
+  lastName?: string | null;
+  username?: string | null;
+}
+
 /**
- * Everyone who played in a month, and in which games — for the person who asks them to
- * chip in. Played means voted on the game's rating poll (as the statistics count it); the
- * game master's own vote on their game is not playing it.
+ * Everyone who took part in a game in a month, and in which — for the person who asks them
+ * to chip in. Two ways to take part: playing (voting on the game's rating poll, as the
+ * statistics count it) and running the game as its master. Game masters pay like everyone
+ * else, so they are in the list too; a master's own vote on their game is not a second
+ * way of taking part in it.
+ *
+ * A game only counts when somebody played in it. A poll nobody voted on is most likely a
+ * mistake or a test, so it brings neither a game to the count nor its master to the list.
  *
  * Unlike the public statistics this is not anonymised: it is only for the treasurer and
  * admins, and the names are the point.
@@ -61,42 +73,51 @@ export async function listMonthlyPlayers(event: APIGatewayProxyEventV2) {
     scanAll<User>(Tables.users()),
   ]);
 
-  const byPlayer = new Map<number, Tally>();
+  const byPerson = new Map<number, Tally>();
+  /** Adds a game to a person, taking their name from the newest record there is of them. */
+  function addGame(telegramUserId: number, at: string, who: Who, game: MonthlyPlayer["games"][number]) {
+    const known = byPerson.get(telegramUserId);
+    const tally = known ?? { telegramUserId, latestAt: at, firstName: "", lastName: "", username: "", games: [] };
+    // The first record of a person sets the name; after that, a record at least as new as the last one replaces it
+    // (people rename themselves, and the most recent record has the current name).
+    if (!known || at >= tally.latestAt) {
+      tally.latestAt = at;
+      tally.firstName = who.firstName ?? "";
+      tally.lastName = who.lastName ?? "";
+      tally.username = who.username ?? "";
+    }
+    tally.games.push(game);
+    byPerson.set(telegramUserId, tally);
+  }
+
   let gamesCount = 0;
   polls.forEach((poll, index) => {
     const players = votesPerPoll[index].filter((vote: VoteRecord) => vote.telegramUserId !== poll.creatorUserId);
     if (players.length === 0) return;
     gamesCount += 1;
 
-    for (const vote of players) {
-      const tally = byPlayer.get(vote.telegramUserId) ?? {
-        telegramUserId: vote.telegramUserId,
-        latestAt: vote.answeredAt,
-        firstName: vote.firstName,
-        lastName: vote.lastName,
-        username: vote.username,
-        games: [],
-      };
-      // People rename themselves: the most recent vote has the current name.
-      if (vote.answeredAt >= tally.latestAt) {
-        tally.latestAt = vote.answeredAt;
-        tally.firstName = vote.firstName;
-        tally.lastName = vote.lastName;
-        tally.username = vote.username;
-      }
-      tally.games.push({ pollId: poll.pollId, title: formatGameTitle(poll.questionText), playedAt: poll.createdAt });
-      byPlayer.set(vote.telegramUserId, tally);
+    const game = { pollId: poll.pollId, title: formatGameTitle(poll.questionText), playedAt: poll.createdAt };
+    for (const vote of players) addGame(vote.telegramUserId, vote.answeredAt, vote, game);
+
+    // Old polls have no creator at all: there is nobody to add for those.
+    if (typeof poll.creatorUserId === "number") {
+      addGame(
+        poll.creatorUserId,
+        poll.createdAt,
+        { firstName: poll.creatorFirstName, lastName: poll.creatorLastName, username: poll.creatorUsername },
+        { ...game, asMaster: true }
+      );
     }
   });
 
   const contactById = new Map(users.map((u) => [u.userId, u.telegramOrViberContact?.trim()]));
-  const players: MonthlyPlayer[] = Array.from(byPlayer.values())
+  const players: MonthlyPlayer[] = Array.from(byPerson.values())
     .map((tally) => {
       const username = tally.username?.replace(/^@/, "");
       const contact = contactById.get(String(tally.telegramUserId));
       return {
         telegramUserId: tally.telegramUserId,
-        name: [tally.firstName, tally.lastName].filter(Boolean).join(" "),
+        name: [tally.firstName, tally.lastName].filter(Boolean).join(" ") || username || String(tally.telegramUserId),
         ...(username && { username }),
         ...(contact && { contact }),
         games: tally.games,

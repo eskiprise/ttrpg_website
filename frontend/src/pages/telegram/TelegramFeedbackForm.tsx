@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TelegramFeedbackEligibility } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 
 const RATINGS = Array.from({ length: 10 }, (_, i) => i + 1);
 
@@ -82,7 +83,7 @@ export function TelegramFeedbackForm() {
         if (!cancelled) {
           setEligibility({
             status: "error",
-            message: err instanceof Error ? err.message : t("common.somethingWrong"),
+            message: miniAppErrorText(err, t),
           });
         }
       });
@@ -112,7 +113,7 @@ export function TelegramFeedbackForm() {
       });
       setSubmitted(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.somethingWrong"));
+      setError(miniAppErrorText(err, t));
     } finally {
       setBusy(false);
     }

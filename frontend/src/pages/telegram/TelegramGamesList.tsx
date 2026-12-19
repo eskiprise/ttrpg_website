@@ -5,6 +5,7 @@ import type { TelegramGameSummary } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { formatGameTitle } from "../../lib/gameTitle";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 import { useRunOnVisible } from "./useRefetchOnVisible";
 
 const ENDPOINTS = {
@@ -43,7 +44,7 @@ export function TelegramGamesList({ kind }: { kind: keyof typeof ENDPOINTS }) {
       });
       setGames(data.games);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.somethingWrong"));
+      setError(miniAppErrorText(err, t));
     } finally {
       setBusy(false);
     }

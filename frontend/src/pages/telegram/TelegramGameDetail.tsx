@@ -5,6 +5,7 @@ import type { TelegramGameDetail as TelegramGameDetailType } from "@ttrpg-club/s
 import { apiFetch } from "../../lib/api";
 import { formatGameTitle } from "../../lib/gameTitle";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 import { useRefetchOnVisible } from "./useRefetchOnVisible";
 
 export function TelegramGameDetail() {
@@ -22,7 +23,7 @@ export function TelegramGameDetail() {
       body: { initData },
     })
       .then((data) => setGame(data.game))
-      .catch((err) => setError(err instanceof Error ? err.message : t("common.somethingWrong")));
+      .catch((err) => setError(miniAppErrorText(err, t)));
   }, [pollId]);
 
   if (error) return <p className="text-accent">{error}</p>;

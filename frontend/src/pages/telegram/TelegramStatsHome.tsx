@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TelegramUserStats } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 import { useRefetchOnVisible } from "./useRefetchOnVisible";
 
 type LoadState =
@@ -27,7 +28,7 @@ export function TelegramStatsHome() {
         setState({ status: "ready", stats: data.stats });
       })
       .catch((err) =>
-        setState({ status: "error", message: err instanceof Error ? err.message : t("common.somethingWrong") })
+        setState({ status: "error", message: miniAppErrorText(err, t) })
       );
   }, []);
 
