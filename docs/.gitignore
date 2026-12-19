@@ -1,0 +1,5 @@
+# Obsidian keeps per-user UI state here; the notes themselves are what matter.
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.trash/
