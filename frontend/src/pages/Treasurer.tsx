@@ -73,6 +73,8 @@ export function Treasurer() {
   // A response for another month than the one on screen is not shown: right after a switch
   // the old month's list would sit under the new month's name.
   const shown = data?.month === month ? data : null;
+  // `?? []`: an answer from a server older than this page has no such list (the two are deployed a minute apart).
+  const firstTimers = shown?.firstTimers ?? [];
 
   const feeText = typedFee ?? (savedFee === null ? "" : String(savedFee));
   const fee = parseFee(feeText);
@@ -250,7 +252,7 @@ export function Treasurer() {
           )}
 
           {shown.players.length === 0 ? (
-            <p className="mt-4 text-ink-muted">{t("treasurer.none")}</p>
+            <p className="mt-4 text-ink-muted">{t(shown.gamesCount > 0 ? "treasurer.onlyFirstGames" : "treasurer.none")}</p>
           ) : (
             <ul className="mt-2 flex flex-col">
               {shown.players.map((player) => (
@@ -264,6 +266,24 @@ export function Treasurer() {
                 />
               ))}
             </ul>
+          )}
+
+          {firstTimers.length > 0 && (
+            <section className="mt-8">
+              <h2 className="text-lg font-semibold">{t("treasurer.firstTimers")}</h2>
+              <ul className="mt-2 flex flex-col">
+                {firstTimers.map((player) => (
+                  <PlayerRow
+                    key={player.telegramUserId}
+                    player={player}
+                    amount={null}
+                    formatDay={formatDay}
+                    open={openIds.has(player.telegramUserId)}
+                    onToggle={(open) => setOpen(player.telegramUserId, open)}
+                  />
+                ))}
+              </ul>
+            </section>
           )}
         </>
       )}

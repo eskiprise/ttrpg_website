@@ -217,6 +217,36 @@ describe("Treasurer — the list", () => {
     });
   });
 
+  it("names the people on their first game under their own heading, out of the count and the total", async () => {
+    const newcomer = { telegramUserId: 509, name: "Анна Нова", username: "anna_new", games: [GAME_2] };
+    treasurerApi({ "GET /treasurer/players": { ...playersFor("2026-11"), firstTimers: [newcomer] } });
+    await renderApp("/treasurer");
+
+    const heading = await screen.findByRole("heading", { name: "Грали вперше (безкоштовно)" });
+    expect(within(heading.parentElement!).getByText("Анна Нова")).toBeInTheDocument();
+    expect(within(heading.parentElement!).getByRole("link", { name: "@anna_new" })).toHaveAttribute("href", "https://t.me/anna_new");
+    // Three people pay, 3 × 500 = 1 500: the newcomer is in neither number.
+    expect(screen.getByText(/3 учасники/)).toBeInTheDocument();
+    expect(plain(screen.getByText(/Разом зібрати/).textContent ?? "")).toBe("Разом зібрати: 1 500 ₴");
+  });
+
+  it("has no such heading when nobody was left out (and when an older server sends no list at all)", async () => {
+    treasurerApi({ "GET /treasurer/players": playersFor("2026-11") }); // no `firstTimers` in it, as an older server answers
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    expect(screen.queryByRole("heading", { name: "Грали вперше (безкоштовно)" })).not.toBeInTheDocument();
+  });
+
+  it("explains that the first game is free, and says nobody pays when only newcomers played", async () => {
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 2, monthlyFee: 500, players: [] } });
+    await renderApp("/treasurer");
+
+    expect(await screen.findByText(/лише новачки на першій грі, а вона безкоштовна/)).toBeInTheDocument();
+    expect(screen.queryByText("У цьому місяці ще ніхто не грав.")).not.toBeInTheDocument();
+    expect(screen.getByText(/Перша гра людини в клубі безкоштовна/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Скопіювати список" })).not.toBeInTheDocument();
+  });
+
   it("says when nobody played, and has nothing to copy then", async () => {
     treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
     await renderApp("/treasurer");
