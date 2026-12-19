@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MonthlyPlayer, MonthlyPlayersResponse } from "@ttrpg-club/shared";
 import { apiFetch, isAbortError } from "../lib/api";
+import { readStored, writeStored } from "../lib/storage";
 import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../components/PageShell";
 import { useSeo } from "../hooks/useSeo";
@@ -37,12 +38,9 @@ function parseFee(text: string): number | null {
 }
 
 function readStoredFee(): string {
-  try {
-    // A fee the treasurer cleared stays cleared ("" is stored, not missing).
-    return localStorage.getItem(FEE_STORAGE_KEY) ?? DEFAULT_FEE;
-  } catch {
-    return DEFAULT_FEE; // storage can be blocked (private mode) — then the fee is simply not remembered
-  }
+  // A fee the treasurer cleared stays cleared ("" is stored, not missing); with the
+  // browser's storage blocked there is nothing stored, so it starts from the default.
+  return readStored(FEE_STORAGE_KEY) ?? DEFAULT_FEE;
 }
 
 export function Treasurer() {
@@ -93,11 +91,7 @@ export function Treasurer() {
 
   function changeFee(text: string) {
     setFeeText(text);
-    try {
-      localStorage.setItem(FEE_STORAGE_KEY, text);
-    } catch {
-      // not remembered, still works
-    }
+    writeStored(FEE_STORAGE_KEY, text);
   }
 
   const allOpen = !!shown && shown.players.length > 0 && shown.players.every((p) => openIds.has(p.telegramUserId));

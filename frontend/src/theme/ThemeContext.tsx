@@ -5,13 +5,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { readStored, writeStored } from "../lib/storage";
 
 export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "theme";
 
 function readInitialTheme(): Theme {
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = readStored(STORAGE_KEY);
   if (stored === "light" || stored === "dark") return stored;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
@@ -28,7 +29,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem(STORAGE_KEY, theme);
+    writeStored(STORAGE_KEY, theme);
   }, [theme]);
 
   function toggleTheme() {

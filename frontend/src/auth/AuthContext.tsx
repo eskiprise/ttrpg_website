@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Role, User } from "@ttrpg-club/shared";
 import { AUTH_EXPIRED_EVENT, apiFetch, isAbortError } from "../lib/api";
+import { readStored, removeStored, writeStored } from "../lib/storage";
 
 const SESSION_STORAGE_KEY = "ttrpg_session_token";
 
@@ -52,7 +53,7 @@ interface LoginResponse {
 }
 
 function applyLoginResponse(data: LoginResponse): AuthState {
-  localStorage.setItem(SESSION_STORAGE_KEY, data.token);
+  writeStored(SESSION_STORAGE_KEY, data.token); // if the browser won't keep it, the session lasts until the page is closed
   return {
     loading: false,
     idToken: data.token,
@@ -66,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ ...EMPTY_STATE, loading: true });
 
   useEffect(() => {
-    const token = localStorage.getItem(SESSION_STORAGE_KEY);
+    const token = readStored(SESSION_STORAGE_KEY);
     if (!token) {
       setState({ ...EMPTY_STATE, loading: false });
       return;
@@ -84,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch((err) => {
         if (isAbortError(err)) return; // the provider went away, which says nothing about the session
-        localStorage.removeItem(SESSION_STORAGE_KEY);
+        removeStored(SESSION_STORAGE_KEY);
         setState({ ...EMPTY_STATE, loading: false });
       });
     return () => controller.abort();
@@ -94,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // the club chat — ends it here, wherever in the app it happened.
   useEffect(() => {
     const onExpired = () => {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
+      removeStored(SESSION_STORAGE_KEY);
       setState({ ...EMPTY_STATE, loading: false });
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
@@ -119,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState(applyLoginResponse(data));
       },
       logout: () => {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
+        removeStored(SESSION_STORAGE_KEY);
         setState({ ...EMPTY_STATE, loading: false });
       },
     }),
