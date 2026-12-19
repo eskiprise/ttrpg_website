@@ -385,8 +385,9 @@ export interface MonthlyPlayer {
 export interface MonthlyPlayersSummary {
   /** "YYYY-MM", Kyiv time. */
   month: string;
-  /** Games that month with at least one player (a game nobody played in is left out, and so is its master). */
+  /** Games that month with at least one player (a game nobody played in is left out, and so is its master). Includes the games only newcomers played. */
   gamesCount: number;
+  /** Who is asked to pay: everyone who took part that month, except those for whom it was their very first game (it is free). */
   players: MonthlyPlayer[];
 }
 

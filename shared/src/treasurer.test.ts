@@ -131,6 +131,12 @@ describe("formatPaymentList", () => {
     expect(plain(formatPaymentList(summary, 33.33).split("\n").pop()!)).toBe("Разом: 99,99 ₴");
   });
 
+  it("says nobody pays, not that nobody played, when games were played only by people on their first", () => {
+    expect(formatPaymentList({ month: "2026-11", gamesCount: 2, players: [] }, 500)).toBe(
+      "Учасники за листопад 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна."
+    );
+  });
+
   it("says so when nobody played, instead of printing an empty list", () => {
     expect(formatPaymentList({ month: "2026-11", gamesCount: 0, players: [] }, 500)).toBe("Учасники за листопад 2026: ніхто не грав.");
   });

@@ -12,7 +12,7 @@ import { requireTreasurer } from "../../lib/auth.js";
 import { parseJsonBody } from "../../lib/request.js";
 import { HttpError, json } from "../../lib/response.js";
 import { getMonthlyFee, isValidFee, setMonthlyFee, MAX_MONTHLY_FEE } from "../../lib/treasurerSettings.js";
-import { fetchVotesForPoll, type PollRecord, type VoteRecord } from "./telegramGames.js";
+import type { PollRecord, VoteRecord } from "./telegramGames.js";
 
 // The club lives in Kyiv, and so does "which month was that game": a poll made at 00:30
 // on the 1st belongs to the new month there, though it is still the old one in UTC.
@@ -40,8 +40,14 @@ interface Tally {
   firstName: string;
   lastName: string;
   username: string;
+  /** The games in the month asked about, oldest first. */
   games: MonthlyPlayer["games"];
+  /** Every game the person has taken part in up to the end of that month, this month's included. */
+  gamesSoFar: number;
 }
+
+/** A person's first game in the club costs nothing; from the second one on they are asked to chip in. */
+const FREE_GAMES = 1;
 
 /** The parts of a name that both a vote and a poll's creator fields carry. */
 interface Who {
@@ -68,45 +74,82 @@ export function parseMonth(value: unknown): string {
  * A game only counts when somebody played in it. A poll nobody voted on is most likely a
  * mistake or a test, so it brings neither a game to the count nor its master to the list.
  *
+ * The first game a person takes part in is free, so a newcomer is left out of the month
+ * they have played only that one game in. Whether a game is somebody's first is judged as
+ * of the end of the month asked about, over all their games, as a player or as a master:
+ * a first game in November and a second in December puts them in December's list only, and
+ * a first and a second both in November put them in November's. The games that came before
+ * decide who is a newcomer, and are not listed; the ones after the month change nothing.
+ *
  * Unlike the public statistics this is not anonymised: it is only for the treasurer and
  * admins (the page, and the message the bot sends them), and the names are the point.
  */
 export async function computeMonthlyPlayers(month: string): Promise<MonthlyPlayersSummary> {
-  const allPolls = await scanAll<PollRecord>(Tables.telegramRatingPolls());
-  const polls = allPolls
-    .filter((poll) => kyivMonth(poll.createdAt) === month)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-
-  const [votesPerPoll, users] = await Promise.all([
-    Promise.all(polls.map((poll) => fetchVotesForPoll(poll.pollId))),
+  // One read of every vote beats a query per game, now that the games before the month matter too, and it is
+  // always fresh (the cached copy the public pages share is up to a minute old).
+  const [allPolls, allVotes, users] = await Promise.all([
+    scanAll<PollRecord>(Tables.telegramRatingPolls()),
+    scanAll<VoteRecord>(Tables.telegramRatingVotes()),
     scanAll<User>(Tables.users()),
   ]);
 
+  const votesByPoll = new Map<string, VoteRecord[]>();
+  for (const vote of allVotes) {
+    const forPoll = votesByPoll.get(vote.pollId);
+    if (forPoll) forPoll.push(vote);
+    else votesByPoll.set(vote.pollId, [vote]);
+  }
+
+  // The month's own games and every earlier one; a later game has no say in who was a newcomer back then.
+  // "YYYY-MM" strings compare in calendar order.
+  const polls = allPolls
+    .flatMap((poll) => {
+      const pollMonth = kyivMonth(poll.createdAt);
+      return pollMonth !== null && pollMonth <= month ? [{ poll, inMonth: pollMonth === month }] : [];
+    })
+    .sort((a, b) => a.poll.createdAt.localeCompare(b.poll.createdAt));
+
   const byPerson = new Map<number, Tally>();
-  /** Adds a game to a person, taking their name from the newest record there is of them. */
-  function addGame(telegramUserId: number, at: string, who: Who, game: MonthlyPlayer["games"][number]) {
-    const known = byPerson.get(telegramUserId);
-    const tally = known ?? { telegramUserId, latestAt: at, firstName: "", lastName: "", username: "", games: [] };
-    // The first record of a person sets the name; after that, a record at least as new as the last one replaces it
+  /** Counts a game for a person; a game of the month asked about is also listed, and gives the person's name. */
+  function addGame(
+    telegramUserId: number,
+    at: string,
+    who: Who,
+    game: MonthlyPlayer["games"][number],
+    inMonth: boolean
+  ) {
+    const tally = byPerson.get(telegramUserId) ?? {
+      telegramUserId,
+      latestAt: at,
+      firstName: "",
+      lastName: "",
+      username: "",
+      games: [],
+      gamesSoFar: 0,
+    };
+    byPerson.set(telegramUserId, tally);
+    tally.gamesSoFar += 1;
+    if (!inMonth) return;
+
+    // The first record of the month sets the name; after that, a record at least as new as the last one replaces it
     // (people rename themselves, and the most recent record has the current name).
-    if (!known || at >= tally.latestAt) {
+    if (tally.games.length === 0 || at >= tally.latestAt) {
       tally.latestAt = at;
       tally.firstName = who.firstName ?? "";
       tally.lastName = who.lastName ?? "";
       tally.username = who.username ?? "";
     }
     tally.games.push(game);
-    byPerson.set(telegramUserId, tally);
   }
 
   let gamesCount = 0;
-  polls.forEach((poll, index) => {
-    const players = votesPerPoll[index].filter((vote: VoteRecord) => vote.telegramUserId !== poll.creatorUserId);
-    if (players.length === 0) return;
-    gamesCount += 1;
+  for (const { poll, inMonth } of polls) {
+    const players = (votesByPoll.get(poll.pollId) ?? []).filter((vote) => vote.telegramUserId !== poll.creatorUserId);
+    if (players.length === 0) continue;
+    if (inMonth) gamesCount += 1;
 
     const game = { pollId: poll.pollId, title: formatGameTitle(poll.questionText), playedAt: poll.createdAt };
-    for (const vote of players) addGame(vote.telegramUserId, vote.answeredAt, vote, game);
+    for (const vote of players) addGame(vote.telegramUserId, vote.answeredAt, vote, game, inMonth);
 
     // Old polls have no creator at all: there is nobody to add for those.
     if (typeof poll.creatorUserId === "number") {
@@ -114,13 +157,16 @@ export async function computeMonthlyPlayers(month: string): Promise<MonthlyPlaye
         poll.creatorUserId,
         poll.createdAt,
         { firstName: poll.creatorFirstName, lastName: poll.creatorLastName, username: poll.creatorUsername },
-        { ...game, asMaster: true }
+        { ...game, asMaster: true },
+        inMonth
       );
     }
-  });
+  }
 
   const contactById = new Map(users.map((u) => [u.userId, u.telegramOrViberContact?.trim()]));
   const players: MonthlyPlayer[] = Array.from(byPerson.values())
+    // Somebody who played earlier but not this month has nothing to pay for; a newcomer's first game is free.
+    .filter((tally) => tally.games.length > 0 && tally.gamesSoFar > FREE_GAMES)
     .map((tally) => {
       const username = tally.username?.replace(/^@/, "");
       const contact = contactById.get(String(tally.telegramUserId));

@@ -59,7 +59,12 @@ export const formatMoney = (amount: number): string => MONEY.format(amount);
  */
 export function formatPaymentList(summary: MonthlyPlayersSummary, fee: number | null): string {
   const title = `Учасники за ${monthLabel(summary.month)}`;
-  if (summary.players.length === 0) return `${title}: ніхто не грав.`;
+  if (summary.players.length === 0) {
+    // Games were played, but only by people on their first one, which is free: say so rather than "nobody played".
+    return summary.gamesCount > 0
+      ? `${title}: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна.`
+      : `${title}: ніхто не грав.`;
+  }
 
   const lines = [
     `${title}: ${peopleLabel(summary.players.length)}, ${gamesLabel(summary.gamesCount)}`,

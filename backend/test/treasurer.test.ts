@@ -1,12 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { MonthlyPlayersResponse } from "@ttrpg-club/shared";
-import { poll, user, vote } from "./data";
+import { earlierGame, poll, user, vote } from "./data";
 import { adminToken, call, tokenFor, useBackendFakes } from "./harness";
 import { kyivMonth } from "../src/handlers/resources/treasurer";
 
 const { db } = useBackendFakes();
 
 const TREASURER = 700;
+
+/** Seeds a game before everything else in the tests, played by these people (so that none of them is a newcomer). */
+function havePlayedBefore(pollId: string, ...ids: number[]) {
+  const earlier = earlierGame(pollId, ids);
+  db.seed("rating_polls", earlier.poll);
+  db.seed("rating_votes", ...earlier.votes);
+}
+
+// The first game is free, which would leave most of the people below out of their month. Everyone here has played
+// before, so these tests are about who took part; the free first game has its own tests at the end of the file.
+beforeEach(() => havePlayedBefore("earlier", 111, 222, 333, 501, 502, 503, 504));
 
 /** A treasurer who is logged in. */
 async function treasurerToken() {
@@ -345,6 +356,126 @@ describe("GET /treasurer/players — which month a game belongs to (Kyiv time)",
 
     expect(await ids("2026-12")).toEqual(["dec-last-second"]);
     expect(await ids("2027-01")).toEqual(["jan-first-second"]);
+  });
+});
+
+describe("GET /treasurer/players — the first game is free", () => {
+  // The people here (800 and up) have no game behind them unless a test gives them one.
+  const NEWBIE = 801;
+  const OTHER = 802;
+
+  /** A game made at `at`, with these players and, when given, this master. */
+  function play(pollId: string, at: string, players: number[], master?: number) {
+    db.seed("rating_polls", {
+      pollId,
+      questionText: `Оцінка (D&D: ${pollId})`,
+      createdAt: at,
+      ...(master !== undefined && { creatorUserId: master, creatorFirstName: `Майстер${master}`, creatorLastName: "Тестовий" }),
+    });
+    db.seed("rating_votes", ...players.map((id) => vote(pollId, id, 8, { answeredAt: at })));
+  }
+  /** The ids in a month's list, in order. */
+  const listed = async (m: string) => (await month(m)).players.map((p) => p.telegramUserId).sort((a, b) => a - b);
+
+  it("leaves a newcomer out of the month of their first game, though the game still counts as a game", async () => {
+    play("first", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+    expect(await month("2026-11")).toEqual({ month: "2026-11", gamesCount: 1, monthlyFee: 500, players: [] });
+  });
+
+  it("puts them in the month of their second game, and lists only the games of that month", async () => {
+    play("nov", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+    play("dec", "2026-12-08T10:00:00.000Z", [NEWBIE]);
+
+    expect(await listed("2026-11")).toEqual([]);
+    const december = (await month("2026-12")).players;
+    expect(december.map((p) => p.telegramUserId)).toEqual([NEWBIE]);
+    expect(december[0].games.map((g) => g.pollId)).toEqual(["dec"]);
+  });
+
+  it("puts them in the month of their first game when they played a second one in the same month", async () => {
+    play("early", "2026-11-05T10:00:00.000Z", [NEWBIE]);
+    play("late", "2026-11-19T10:00:00.000Z", [NEWBIE]);
+
+    const november = (await month("2026-11")).players;
+    expect(november.map((p) => p.telegramUserId)).toEqual([NEWBIE]);
+    expect(november[0].games.map((g) => g.pollId)).toEqual(["early", "late"]);
+  });
+
+  it("asks for every later month too, not only the second game", async () => {
+    play("nov", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+    play("dec", "2026-12-08T10:00:00.000Z", [NEWBIE]);
+    play("jan", "2027-01-12T10:00:00.000Z", [NEWBIE]);
+
+    expect([await listed("2026-11"), await listed("2026-12"), await listed("2027-01")]).toEqual([[], [NEWBIE], [NEWBIE]]);
+  });
+
+  it("asks for nothing in a month without a game of theirs, and for the second game when it comes", async () => {
+    play("nov", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+    play("jan", "2027-01-12T10:00:00.000Z", [NEWBIE]);
+
+    expect([await listed("2026-11"), await listed("2026-12"), await listed("2027-01")]).toEqual([[], [], [NEWBIE]]);
+  });
+
+  it("does not let a game played later change who was a newcomer in an earlier month", async () => {
+    play("nov", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+    expect(await listed("2026-11")).toEqual([]);
+
+    play("dec", "2026-12-08T10:00:00.000Z", [NEWBIE]);
+    play("dec2", "2026-12-15T10:00:00.000Z", [NEWBIE]);
+    expect(await listed("2026-11")).toEqual([]);
+  });
+
+  it("judges each person on their own, also within one game", async () => {
+    play("old", "2026-10-03T10:00:00.000Z", [OTHER]);
+    play("together", "2026-11-10T10:00:00.000Z", [NEWBIE, OTHER]);
+
+    const november = await month("2026-11");
+    expect(november.players.map((p) => p.telegramUserId)).toEqual([OTHER]);
+    expect(november.gamesCount).toBe(1);
+  });
+
+  it("does not take a poll nobody played in, or one with only its master's vote, for a game they played", async () => {
+    // The master's own vote on their game is not a player; neither of these is a game.
+    db.seed("rating_polls", { pollId: "ghost", questionText: "Оцінка (Привид)", createdAt: "2026-10-05T10:00:00.000Z", creatorUserId: NEWBIE });
+    db.seed("rating_polls", { pollId: "solo", questionText: "Оцінка (Соло)", createdAt: "2026-10-06T10:00:00.000Z", creatorUserId: NEWBIE });
+    db.seed("rating_votes", vote("solo", NEWBIE, 9));
+    play("real", "2026-11-10T10:00:00.000Z", [NEWBIE]);
+
+    expect(await listed("2026-11")).toEqual([]);
+  });
+
+  it("counts a game run as a master as a game, and a master's own vote on it as no second one", async () => {
+    // First game as a master, with the master's own vote on it: still one game, so free.
+    play("run", "2026-11-04T10:00:00.000Z", [803, OTHER], NEWBIE);
+    db.seed("rating_votes", vote("run", NEWBIE, 9));
+    expect(await listed("2026-11")).not.toContain(NEWBIE);
+
+    // A second one the same month makes them pay.
+    play("run2", "2026-11-18T10:00:00.000Z", [804], NEWBIE);
+    expect(await listed("2026-11")).toContain(NEWBIE);
+  });
+
+  it("counts the games a master played before they ran one", async () => {
+    play("played", "2026-10-03T10:00:00.000Z", [NEWBIE]);
+    play("run", "2026-11-04T10:00:00.000Z", [803], NEWBIE);
+
+    expect(await listed("2026-11")).toEqual([NEWBIE]);
+  });
+
+  it("goes by the calendar in Kyiv: a game just after midnight there is the next month's, though still the old month in UTC", async () => {
+    play("late-oct", "2026-10-31T21:30:00.000Z", [NEWBIE]); // 23:30 on 31 Oct in Kyiv (UTC+2)
+    play("early-nov", "2026-10-31T22:30:00.000Z", [NEWBIE]); // 00:30 on 1 Nov in Kyiv
+
+    // Two games in October by the UTC clock, one in each month by the one in Kyiv.
+    expect(await listed("2026-10")).toEqual([]);
+    expect(await listed("2026-11")).toEqual([NEWBIE]);
+  });
+
+  it("leaves a month with only newcomers' first games as no payers", async () => {
+    play("a", "2026-11-03T10:00:00.000Z", [NEWBIE], 805);
+    play("b", "2026-11-04T10:00:00.000Z", [OTHER], 806);
+
+    expect(await month("2026-11")).toMatchObject({ gamesCount: 2, players: [] });
   });
 });
 

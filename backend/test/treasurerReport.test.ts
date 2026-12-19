@@ -5,7 +5,7 @@ import type { MonthlyPlayersResponse } from "@ttrpg-club/shared";
 import { handler, type ScheduledTask } from "../src/handlers/api";
 import type { ReportOutcome } from "../src/handlers/resources/treasurerReport";
 import { previousKyivMonth, splitIntoMessages } from "../src/handlers/resources/treasurerReport";
-import { poll, user, vote } from "./data";
+import { earlierGame, poll, user, vote } from "./data";
 import { CLUB_CHAT_ID } from "./fakeTelegram";
 import { adminToken, call, tokenFor, useBackendFakes } from "./harness";
 
@@ -17,8 +17,18 @@ const OTHER_TREASURER = 701;
 /** It is 11:00 in Kyiv on 1 October: the moment the schedule fires, and September is the month that has just ended. */
 const FIRST_OF_OCTOBER = new Date("2026-10-01T08:00:00.000Z");
 
+/** Seeds a game before everything else in the tests, played by these people (so that none of them is a newcomer). */
+function havePlayedBefore(pollId: string, ...ids: number[]) {
+  const earlier = earlierGame(pollId, ids);
+  db.seed("rating_polls", earlier.poll);
+  db.seed("rating_votes", ...earlier.votes);
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: FIRST_OF_OCTOBER });
+  // A newcomer's first game is free and would leave most of these people out of the list. Everyone here has played
+  // before; the tests that are about newcomers say so themselves.
+  havePlayedBefore("earlier", 111, 222, 501, 502, 503, 504);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -283,6 +293,29 @@ describe("the end-of-month run", () => {
     expect(telegram.messagesTo(TREASURER)).toEqual(["Учасники за травень 2026: ніхто не грав."]);
   });
 
+  it("leaves out a newcomer's first game: they are not in the message, nor in the total", async () => {
+    // September is seeded for every test here. 801 plays their first game ever in September, 502 (Іван) has played before.
+    db.seed("rating_polls", poll("new", { createdAt: "2026-09-20T10:00:00.000Z", creatorUserId: 222, creatorFirstName: "Петро", creatorLastName: "Ведучий" }));
+    db.seed("rating_votes", vote("new", 801, 8, { firstName: "Новачок", lastName: "Перший" }));
+
+    await runScheduled();
+
+    const text = plain(telegram.messagesTo(TREASURER)[0]);
+    expect(text).not.toContain("Новачок");
+    expect(text).toContain("Учасники за вересень 2026: 4 учасники, 3 гри"); // the game still counts, its newcomer does not pay
+    expect(text).toContain("Разом: 2 000 ₴");
+  });
+
+  it("says nobody pays, rather than that nobody played, when only newcomers on their first game did", async () => {
+    // July: one game, run and played by people who have never taken part in another.
+    db.seed("rating_polls", poll("only-new", { createdAt: "2026-07-20T10:00:00.000Z", creatorUserId: 901, creatorFirstName: "Нова", creatorLastName: "Ведуча" }));
+    db.seed("rating_votes", vote("only-new", 801, 8));
+
+    await runScheduled({ month: "2026-07" });
+
+    expect(telegram.messagesTo(TREASURER)).toEqual(["Учасники за липень 2026: платити нікому — усі, хто грав, були на першій грі, а вона безкоштовна."]);
+  });
+
   it("does nothing when nobody has the treasurer role", async () => {
     db.seed("users", user(TREASURER, { roles: ["player"] }), user(OTHER_TREASURER, { roles: ["player", "dm"] }));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -427,6 +460,7 @@ describe("the end-of-month run", () => {
   describe("a long list", () => {
     /** 120 players in one game, with names long enough that the list cannot fit in one Telegram message. */
     function seedCrowd() {
+      havePlayedBefore("earlier-crowd", ...Array.from({ length: 120 }, (_, i) => 1000 + i));
       db.seed("rating_polls", poll("big", { createdAt: "2026-09-20T10:00:00.000Z", creatorUserId: 222, creatorFirstName: "Петро", creatorLastName: "Ведучий" }));
       db.seed(
         "rating_votes",

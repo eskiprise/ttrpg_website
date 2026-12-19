@@ -250,7 +250,7 @@ export function Treasurer() {
           )}
 
           {shown.players.length === 0 ? (
-            <p className="mt-4 text-ink-muted">{t("treasurer.none")}</p>
+            <p className="mt-4 text-ink-muted">{t(shown.gamesCount > 0 ? "treasurer.onlyFirstGames" : "treasurer.none")}</p>
           ) : (
             <ul className="mt-2 flex flex-col">
               {shown.players.map((player) => (

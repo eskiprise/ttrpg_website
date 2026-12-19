@@ -217,6 +217,16 @@ describe("Treasurer — the list", () => {
     });
   });
 
+  it("explains that the first game is free, and says nobody pays when only newcomers played", async () => {
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 2, monthlyFee: 500, players: [] } });
+    await renderApp("/treasurer");
+
+    expect(await screen.findByText(/лише новачки на першій грі, а вона безкоштовна/)).toBeInTheDocument();
+    expect(screen.queryByText("У цьому місяці ще ніхто не грав.")).not.toBeInTheDocument();
+    expect(screen.getByText(/Перша гра людини в клубі безкоштовна/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Скопіювати список" })).not.toBeInTheDocument();
+  });
+
   it("says when nobody played, and has nothing to copy then", async () => {
     treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
     await renderApp("/treasurer");
