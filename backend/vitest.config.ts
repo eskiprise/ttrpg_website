@@ -1,5 +1,9 @@
 import { defineConfig } from "vitest/config";
 
+// What the Lambda runs in. Which month a game belongs to is decided by Kyiv's calendar
+// explicitly (see kyivMonth), not by whatever zone the machine happens to be in.
+process.env.TZ = "UTC";
+
 export default defineConfig({
   test: {
     name: "backend",

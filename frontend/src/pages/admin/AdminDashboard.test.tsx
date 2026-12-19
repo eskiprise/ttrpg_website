@@ -218,7 +218,7 @@ describe("AdminDashboard — members", () => {
     const card = await section("Учасники");
     expect(await card.findByText("Марія Майстер")).toBeInTheDocument();
     expect(card.getByText("@ivan")).toBeInTheDocument();
-    const [maria, ivan] = card.getAllByRole("checkbox");
+    const [maria, ivan] = card.getAllByLabelText("Майстер гри");
     expect(maria).toBeChecked();
     expect(ivan).not.toBeChecked();
   });
@@ -228,7 +228,7 @@ describe("AdminDashboard — members", () => {
     await renderApp("/admin");
     const card = await section("Учасники");
 
-    await userEvent.click((await card.findAllByRole("checkbox"))[1]);
+    await userEvent.click((await card.findAllByLabelText("Майстер гри"))[1]);
 
     await waitFor(() => expect(sent(api, "PATCH /admin/users/222/roles")).toBe(1));
     expect(bodyOf(api, "PATCH /admin/users/222/roles")).toEqual({ roles: ["player", "dm"] });
@@ -239,7 +239,7 @@ describe("AdminDashboard — members", () => {
     await renderApp("/admin");
     const card = await section("Учасники");
 
-    await userEvent.click((await card.findAllByRole("checkbox"))[0]);
+    await userEvent.click((await card.findAllByLabelText("Майстер гри"))[0]);
 
     await waitFor(() => expect(sent(api, "PATCH /admin/users/111/roles")).toBe(1));
     expect(bodyOf(api, "PATCH /admin/users/111/roles")).toEqual({ roles: ["player"] });
@@ -250,12 +250,48 @@ describe("AdminDashboard — members", () => {
     await renderApp("/admin");
     const card = await section("Учасники");
 
-    await userEvent.click((await card.findAllByRole("checkbox"))[1]);
+    await userEvent.click((await card.findAllByLabelText("Майстер гри"))[1]);
 
     expect(await card.findByText("Changed meanwhile")).toBeInTheDocument();
-    expect(card.getAllByRole("checkbox")[1]).not.toBeChecked();
+    expect(card.getAllByLabelText("Майстер гри")[1]).not.toBeChecked();
     // A failed change doesn't refetch: nothing changed.
     expect(sent(api, "GET /admin/users")).toBe(2); // the members card and the games card each load it once
+  });
+
+  it("shows who is the treasurer, separately from who is a game master", async () => {
+    adminApi({ "GET /admin/users": { users: [{ ...MEMBERS[0], roles: ["player", "treasurer"] }, MEMBERS[1]] } });
+    await renderApp("/admin");
+    const card = await section("Учасники");
+
+    const [mariaDm, ivanDm] = await card.findAllByLabelText("Майстер гри");
+    const [mariaTreasurer, ivanTreasurer] = card.getAllByLabelText("Скарбник");
+    expect([mariaDm, ivanDm].map((c) => (c as HTMLInputElement).checked)).toEqual([false, false]);
+    expect([mariaTreasurer, ivanTreasurer].map((c) => (c as HTMLInputElement).checked)).toEqual([true, false]);
+  });
+
+  it("makes someone the treasurer: their other roles stay", async () => {
+    const api = adminApi({ "GET /admin/users": { users: MEMBERS }, "PATCH /admin/users/111/roles": {} });
+    await renderApp("/admin");
+    const card = await section("Учасники");
+
+    await userEvent.click((await card.findAllByLabelText("Скарбник"))[0]); // Марія is a player and a game master
+
+    await waitFor(() => expect(sent(api, "PATCH /admin/users/111/roles")).toBe(1));
+    expect(bodyOf(api, "PATCH /admin/users/111/roles")).toEqual({ roles: ["player", "dm", "treasurer"] });
+  });
+
+  it("takes the treasurer role away and nothing else", async () => {
+    const api = adminApi({
+      "GET /admin/users": { users: [{ ...MEMBERS[0], roles: ["player", "dm", "treasurer"] }] },
+      "PATCH /admin/users/111/roles": {},
+    });
+    await renderApp("/admin");
+    const card = await section("Учасники");
+
+    await userEvent.click((await card.findAllByLabelText("Скарбник"))[0]);
+
+    await waitFor(() => expect(sent(api, "PATCH /admin/users/111/roles")).toBe(1));
+    expect(bodyOf(api, "PATCH /admin/users/111/roles")).toEqual({ roles: ["player", "dm"] });
   });
 });
 

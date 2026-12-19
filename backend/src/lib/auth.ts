@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { HttpError } from "./response.js";
 import { verifySession } from "./session.js";
 import { getClubChatId, isClubChatMember } from "./telegramBot.js";
+import { getUser } from "./users.js";
 
 export interface AuthContext {
   userId: string; // Telegram user id, as a string — the `users` table partition key
@@ -100,6 +101,28 @@ export async function requireAdmin(
   if (!auth.isAdmin) {
     throw new HttpError(403, "Admin access required");
   }
+  return auth;
+}
+
+/**
+ * The treasurer collects the money for the month's games, so they see who played. An admin
+ * may too. The role lives on the member's row and is read on every call (not baked into
+ * the session), so taking it away works at once.
+ */
+export async function requireTreasurer(
+  event: APIGatewayProxyEventV2
+): Promise<AuthContext> {
+  const auth = await requireAuth(event);
+  if (auth.isAdmin) return auth;
+
+  let isTreasurer = false;
+  try {
+    isTreasurer = (await getUser(auth.userId)).roles?.includes("treasurer") ?? false;
+  } catch (err) {
+    // No row yet is the same as no role; any other failure is a real error.
+    if (!(err instanceof HttpError && err.statusCode === 404)) throw err;
+  }
+  if (!isTreasurer) throw new HttpError(403, "Treasurer access required");
   return auth;
 }
 

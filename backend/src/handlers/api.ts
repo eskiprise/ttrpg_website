@@ -30,6 +30,7 @@ import {
   acknowledgeSignupRequest,
 } from "./resources/adminSignup.js";
 import { updateAnonymizeToggle } from "./resources/settings.js";
+import { listMonthlyPlayers } from "./resources/treasurer.js";
 import { listUsers, updateUserRoles } from "./resources/adminUsers.js";
 import { listMembers } from "./resources/members.js";
 import { getClubStatistics } from "./resources/statistics.js";
@@ -96,6 +97,8 @@ const routes: Record<string, RouteHandler> = {
   "POST /admin/signup-requests/{requestId}/acknowledge": acknowledgeSignupRequest,
 
   "PATCH /admin/settings/anonymize-toggle": updateAnonymizeToggle,
+
+  "GET /treasurer/players": listMonthlyPlayers,
 
   "GET /admin/users": listUsers,
   "PATCH /admin/users/{userId}/roles": updateUserRoles,

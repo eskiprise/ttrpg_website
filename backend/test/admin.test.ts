@@ -33,6 +33,14 @@ describe("PATCH /admin/users/{userId}/roles", () => {
     expect(stored("111")).toMatchObject({ roles: ["player", "dm"], bio: "Біо", firstName: "Марія" });
   });
 
+  it("can make someone the treasurer — and take that away again", async () => {
+    db.seed("users", user(111));
+    await setRoles("111", { roles: ["player", "treasurer"] }, await adminToken());
+    expect(stored("111")?.roles).toEqual(["player", "treasurer"]);
+    await setRoles("111", { roles: ["player"] }, await adminToken());
+    expect(stored("111")?.roles).toEqual(["player"]);
+  });
+
   it("makes someone appear on the public game masters page", async () => {
     db.seed("users", user(111));
     expect((await call("GET /game-masters")).body.gameMasters).toEqual([]);

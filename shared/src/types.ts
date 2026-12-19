@@ -1,6 +1,6 @@
 import type { AchievementCategory, AchievementTier } from "./gamification";
 
-export type Role = "player" | "dm" | "admin";
+export type Role = "player" | "dm" | "treasurer" | "admin";
 
 export const POLL_RATING_MIN = 1;
 export const POLL_RATING_MAX = 10;
@@ -349,4 +349,31 @@ export interface ClubStatistics {
   topGameMasters: LeaderboardEntry[];
   topPlayers: LeaderboardEntry[];
   highestRatedGame: GameSpotlight | null;
+}
+
+/** One game a person played in, as the treasurer sees it. */
+export interface MonthlyPlayerGame {
+  pollId: string;
+  title: string;
+  /** When the game's rating poll was created (ISO) — the date the game counts under. */
+  playedAt: string;
+}
+
+/** A person who played at least once in the month, with the games to ask them to pay for. */
+export interface MonthlyPlayer {
+  telegramUserId: number;
+  name: string;
+  /** Without the leading @. */
+  username?: string;
+  /** What the person wrote on their site profile, when they have one. */
+  contact?: string;
+  games: MonthlyPlayerGame[];
+}
+
+export interface MonthlyPlayersResponse {
+  /** "YYYY-MM", Kyiv time. */
+  month: string;
+  /** Games that month with at least one player. */
+  gamesCount: number;
+  players: MonthlyPlayer[];
 }

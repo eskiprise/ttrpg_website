@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { User } from "@ttrpg-club/shared";
+import type { Role, User } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { useReload } from "./useReload";
 
@@ -20,10 +20,11 @@ export function Members({ token }: { token: string | null }) {
       .catch((err) => setError(err.message));
   }, [token, tick]);
 
-  async function toggleDm(user: User) {
-    const nextRoles = user.roles.includes("dm")
-      ? user.roles.filter((r) => r !== "dm")
-      : [...user.roles, "dm" as const];
+  /** Gives the role or takes it away; the person's other roles stay as they are. */
+  async function toggleRole(user: User, role: Role) {
+    const nextRoles = user.roles.includes(role)
+      ? user.roles.filter((r) => r !== role)
+      : [...user.roles, role];
     setError(null);
     try {
       await apiFetch(`/admin/users/${user.userId}/roles`, {
@@ -53,10 +54,16 @@ export function Members({ token }: { token: string | null }) {
                 <p className="truncate text-sm text-ink-muted">{u.telegramOrViberContact}</p>
               </div>
             </div>
-            <label className="flex flex-shrink-0 items-center gap-2 text-sm">
-              <input type="checkbox" checked={u.roles.includes("dm")} onChange={() => toggleDm(u)} />
-              {t("admin.gameMasterCheckbox")}
-            </label>
+            <div className="flex flex-shrink-0 flex-col gap-1 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={u.roles.includes("dm")} onChange={() => toggleRole(u, "dm")} />
+                {t("admin.gameMasterCheckbox")}
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={u.roles.includes("treasurer")} onChange={() => toggleRole(u, "treasurer")} />
+                {t("admin.treasurerCheckbox")}
+              </label>
+            </div>
           </div>
         ))}
       </div>

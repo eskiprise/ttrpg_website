@@ -1,6 +1,11 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+// A time zone far from the club's own (Kyiv). The site shows dates in Kyiv time on purpose;
+// tests run on a developer's machine in Ukraine would never notice one that quietly
+// followed the browser's zone instead.
+process.env.TZ = "America/Los_Angeles";
+
 export default defineConfig({
   plugins: [react()],
   test: {

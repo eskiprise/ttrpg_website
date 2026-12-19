@@ -7,7 +7,7 @@ import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody } from "../../lib/request.js";
 import { updateUser } from "../../lib/users.js";
 
-const VALID_ROLES: Role[] = ["player", "dm", "admin"];
+const VALID_ROLES: Role[] = ["player", "dm", "treasurer", "admin"];
 
 export async function listUsers(event: APIGatewayProxyEventV2) {
   await requireAdmin(event);
