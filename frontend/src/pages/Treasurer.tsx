@@ -6,7 +6,9 @@ import { useAuth } from "../auth/AuthContext";
 import { PageShell } from "../components/PageShell";
 import { useSeo } from "../hooks/useSeo";
 
-const PRICE_STORAGE_KEY = "ttrpg_treasurer_price_per_game";
+/** The club is a monthly subscription: everyone who played in the month pays the same, however many games that was. */
+const FEE_STORAGE_KEY = "ttrpg_treasurer_monthly_fee";
+const DEFAULT_FEE = "500";
 /** The club's calendar: the API decides which month a game is in by Kyiv time, so dates are shown in it too. */
 const TIME_ZONE = "Europe/Kiev";
 
@@ -28,17 +30,18 @@ function monthLabel(month: Month, language: string): string {
   return `${name} ${year}`;
 }
 
-/** What was typed in the price field as a number: "100", "99,5" and "99.5" all work; anything else is no price. */
-function parsePrice(text: string): number | null {
+/** What was typed in the fee field as a number: "500", "99,5" and "99.5" all work; anything else is no fee. */
+function parseFee(text: string): number | null {
   const value = Number(text.trim().replace(",", "."));
   return text.trim() !== "" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function readStoredPrice(): string {
+function readStoredFee(): string {
   try {
-    return localStorage.getItem(PRICE_STORAGE_KEY) ?? "";
+    // A fee the treasurer cleared stays cleared ("" is stored, not missing).
+    return localStorage.getItem(FEE_STORAGE_KEY) ?? DEFAULT_FEE;
   } catch {
-    return ""; // storage can be blocked (private mode) — then the price is simply not remembered
+    return DEFAULT_FEE; // storage can be blocked (private mode) — then the fee is simply not remembered
   }
 }
 
@@ -52,7 +55,7 @@ export function Treasurer() {
   const [month, setMonth] = useState<Month>(() => shiftMonth(thisMonth, -1));
   const [data, setData] = useState<MonthlyPlayersResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [priceText, setPriceText] = useState(readStoredPrice);
+  const [feeText, setFeeText] = useState(readStoredFee);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -70,23 +73,22 @@ export function Treasurer() {
   // the old month's list would sit under the new month's name.
   const shown = data?.month === month ? data : null;
 
-  const price = parsePrice(priceText);
+  const fee = parseFee(feeText);
   const money = new Intl.NumberFormat(i18n.language, {
     style: "currency",
     currency: "UAH",
-    // "₴", as in the price field's label — browsers disagree on the default (some say "грн").
+    // "₴", as in the fee field's label — browsers disagree on the default (some say "грн").
     currencyDisplay: "narrowSymbol",
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
-  /** Money for `games` games; the formatter rounds to the kopiyka, so 3 × 33,33 shows no floating-point dust. */
-  const amountFor = (games: number) => money.format(games * (price ?? 0));
-  const seats = shown?.players.reduce((sum, p) => sum + p.games.length, 0) ?? 0;
+  /** `people` times the fee; the formatter rounds to the kopiyka, so 3 × 33,33 shows no floating-point dust. */
+  const amountFor = (people: number) => money.format(people * (fee ?? 0));
 
-  function changePrice(text: string) {
-    setPriceText(text);
+  function changeFee(text: string) {
+    setFeeText(text);
     try {
-      localStorage.setItem(PRICE_STORAGE_KEY, text);
+      localStorage.setItem(FEE_STORAGE_KEY, text);
     } catch {
       // not remembered, still works
     }
@@ -105,11 +107,11 @@ export function Treasurer() {
       }),
       ...result.players.map((p) => {
         const parts = [p.name, t("treasurer.games", { count: p.games.length })];
-        if (price !== null) parts.push(amountFor(p.games.length));
+        if (fee !== null) parts.push(amountFor(1));
         return parts.join(" — ");
       }),
     ];
-    if (price !== null) lines.push(t("treasurer.listTotal", { amount: amountFor(seats) }));
+    if (fee !== null) lines.push(t("treasurer.listTotal", { amount: amountFor(result.players.length) }));
     return lines.join("\n");
   }
 
@@ -149,13 +151,13 @@ export function Treasurer() {
         </div>
 
         <label className="flex flex-col gap-1 text-sm text-ink-muted">
-          {t("treasurer.priceLabel")}
+          {t("treasurer.feeLabel")}
           <input
             className="w-36"
             inputMode="decimal"
-            placeholder={t("treasurer.pricePlaceholder")}
-            value={priceText}
-            onChange={(e) => changePrice(e.target.value)}
+            placeholder={t("treasurer.feePlaceholder")}
+            value={feeText}
+            onChange={(e) => changeFee(e.target.value)}
           />
         </label>
       </div>
@@ -168,8 +170,8 @@ export function Treasurer() {
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">
               {t("treasurer.players", { count: shown.players.length })} · {t("treasurer.games", { count: shown.gamesCount })}
-              {price !== null && shown.players.length > 0 && (
-                <span className="ml-3 text-accent">{t("treasurer.total", { amount: amountFor(seats) })}</span>
+              {fee !== null && shown.players.length > 0 && (
+                <span className="ml-3 text-accent">{t("treasurer.total", { amount: amountFor(shown.players.length) })}</span>
               )}
             </p>
             {shown.players.length > 0 && (
@@ -184,7 +186,7 @@ export function Treasurer() {
           ) : (
             <ul className="mt-2 flex flex-col">
               {shown.players.map((player) => (
-                <PlayerRow key={player.telegramUserId} player={player} amount={price === null ? null : amountFor(player.games.length)} formatDay={formatDay} />
+                <PlayerRow key={player.telegramUserId} player={player} amount={fee === null ? null : amountFor(1)} formatDay={formatDay} />
               ))}
             </ul>
           )}

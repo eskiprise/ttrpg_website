@@ -33,8 +33,8 @@ function treasurerApi(over: Routes = {}): MockedApi {
 const plain = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 const months = (api: MockedApi) =>
   api.fetch.mock.calls.map(([url]) => new URL(String(url), "http://api.test")).filter((u) => u.pathname === "/treasurer/players").map((u) => u.searchParams.get("month"));
-const price = () => screen.getByLabelText("Ціна за гру, ₴");
-/** Any amount of money on the page: a number and then ₴ (the price field's own label has the sign alone). */
+const fee = () => screen.getByLabelText("Внесок за місяць, ₴");
+/** Any amount of money on the page: a number and then ₴ (the fee field's own label has the sign alone). */
 const amounts = () => screen.queryAllByText(/\d[\s\u00a0]*₴/);
 
 beforeEach(() => {
@@ -218,101 +218,164 @@ describe("Treasurer — choosing the month", () => {
 });
 
 describe("Treasurer — the sum", () => {
-  it("shows no money until a price is entered", async () => {
+  const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+
+  it("starts from the club's usual 500 a month", async () => {
     treasurerApi();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-    expect(amounts()).toHaveLength(0);
-    expect(screen.queryByText(/Разом зібрати/)).not.toBeInTheDocument();
+    expect(fee()).toHaveValue("500");
   });
 
-  it("multiplies each person's games by the price, and adds it all up", async () => {
+  it("asks everyone who played for the same amount, however many games that was", async () => {
     treasurerApi();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
 
-    await userEvent.type(price(), "100");
+    expect(plain(row("Іван Другий").textContent)).toContain("1 гра500 ₴"); // one game
+    expect(plain(row("Олена Перша").textContent)).toContain("2 гри500 ₴"); // two games, same money
+    expect(plain(row("Петро Третій").textContent)).toContain("1 гра500 ₴");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 500 ₴"); // three people, not four seats
+  });
 
-    const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
-    expect(plain(row("Іван Другий").textContent)).toContain("100 ₴");
-    expect(plain(row("Олена Перша").textContent)).toContain("200 ₴");
-    expect(plain(row("Петро Третій").textContent)).toContain("100 ₴");
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 400 ₴"); // four seats
+  it("recalculates when the fee changes", async () => {
+    treasurerApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.clear(fee());
+    await user.type(fee(), "600");
+
+    expect(plain(row("Олена Перша").textContent)).toContain("600 ₴");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 800 ₴");
   });
 
   it("takes a comma as the decimal sign, and doesn't show floating-point dust", async () => {
     treasurerApi();
+    const user = userEvent.setup();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
 
-    await userEvent.type(price(), "33,33");
+    await user.clear(fee());
+    await user.type(fee(), "33,33");
 
-    const olena = screen.getByText("Олена Перша").closest("li") as HTMLElement;
-    expect(plain(olena.textContent)).toContain("66,66 ₴");
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 133,32 ₴");
+    expect(plain(row("Олена Перша").textContent)).toContain("33,33 ₴");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 99,99 ₴"); // 3 × 33,33
   });
 
-  it.each(["abc", "-50", "1e", "  "])("shows no money for a price that isn't one (%j)", async (typed) => {
+  it("shows no money when the field is empty", async () => {
     treasurerApi();
+    const user = userEvent.setup();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
 
-    await userEvent.type(price(), typed);
+    await user.clear(fee());
 
     expect(amounts()).toHaveLength(0);
     expect(screen.queryByText(/Разом зібрати/)).not.toBeInTheDocument();
   });
 
-  it("remembers the price for next time", async () => {
+  it.each(["abc", "-50", "1e", "  "])("shows no money for a fee that isn't one (%j)", async (typed) => {
     treasurerApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.clear(fee());
+    await user.type(fee(), typed);
+
+    expect(amounts()).toHaveLength(0);
+    expect(screen.queryByText(/Разом зібрати/)).not.toBeInTheDocument();
+  });
+
+  it("shows no total for a month nobody played in", async () => {
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
+    await renderApp("/treasurer");
+    await screen.findByText("У цьому місяці ще ніхто не грав.");
+    expect(screen.queryByText(/Разом зібрати/)).not.toBeInTheDocument();
+  });
+
+  it("remembers a changed fee for next time", async () => {
+    treasurerApi();
+    const user = userEvent.setup();
     const first = await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-    await userEvent.type(price(), "150");
+    await user.clear(fee());
+    await user.type(fee(), "700");
     first.unmount();
 
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-    expect(price()).toHaveValue("150");
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 600 ₴");
+    expect(fee()).toHaveValue("700");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 2 100 ₴");
+  });
+
+  it("keeps a cleared field cleared, rather than putting 500 back", async () => {
+    treasurerApi();
+    const user = userEvent.setup();
+    const first = await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.clear(fee());
+    first.unmount();
+
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    expect(fee()).toHaveValue("");
+    expect(amounts()).toHaveLength(0);
   });
 
   it("works even when the browser won't let the page store anything", async () => {
     treasurerApi();
+    const user = userEvent.setup();
     const setItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
-      if (key === "ttrpg_treasurer_price_per_game") throw new DOMException("blocked", "SecurityError");
+      if (key === "ttrpg_treasurer_monthly_fee") throw new DOMException("blocked", "SecurityError");
       return setItem.call(this, key, value);
     });
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
 
-    await userEvent.type(price(), "100");
+    await user.clear(fee());
+    await user.type(fee(), "400");
 
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 400 ₴");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 200 ₴");
+  });
+
+  it("starts from 500 when the browser won't even let the page read what it stored", async () => {
+    treasurerApi();
+    const getItem = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
+      if (key === "ttrpg_treasurer_monthly_fee") throw new DOMException("blocked", "SecurityError");
+      return getItem.call(this, key);
+    });
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    expect(fee()).toHaveValue("500");
   });
 });
 
 describe("Treasurer — copying the list", () => {
-  it("copies names, games and, with a price, the amounts and the total", async () => {
+  it("copies names, games and, with a fee, the amounts and the total", async () => {
     treasurerApi();
     const user = userEvent.setup();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-    await user.type(price(), "100");
 
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
     expect(plain((await navigator.clipboard.readText()).replace(/\n/g, "|"))).toBe(
-      "Гравці за листопад 2026: 3 гравці, 2 гри|Іван Другий — 1 гра — 100 ₴|Олена Перша — 2 гри — 200 ₴|Петро Третій — 1 гра — 100 ₴|Разом: 400 ₴"
+      "Гравці за листопад 2026: 3 гравці, 2 гри|Іван Другий — 1 гра — 500 ₴|Олена Перша — 2 гри — 500 ₴|Петро Третій — 1 гра — 500 ₴|Разом: 1 500 ₴"
     );
     expect(await screen.findByRole("button", { name: "Скопійовано" })).toBeInTheDocument();
   });
 
-  it("copies just names and game counts when there is no price", async () => {
+  it("copies just names and game counts when the fee is cleared", async () => {
     treasurerApi();
     const user = userEvent.setup();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
+    await user.clear(fee());
 
     await user.click(screen.getByRole("button", { name: "Скопіювати список" }));
 
