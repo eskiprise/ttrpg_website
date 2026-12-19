@@ -1,6 +1,8 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { CLUB_MEMBERS_ONLY_ERROR } from "@ttrpg-club/shared";
 import { HttpError } from "./response.js";
 import { verifySession } from "./session.js";
+import { verifyTelegramInitData, type TelegramInitDataUser } from "./telegramAuth.js";
 import { getClubChatId, isClubChatMember } from "./telegramBot.js";
 import { getUser } from "./users.js";
 
@@ -92,6 +94,30 @@ export async function requireAuth(
     displayName: payload.name,
     isAdmin,
   };
+}
+
+/**
+ * The Mini App's counterpart of requireAuth. Telegram's signed `initData` proves who is
+ * asking, but the Mini App can be opened by anyone who finds the bot — and what it serves
+ * (every game, who rated it and how, the leaderboards) is the club's, not the public's.
+ * So the caller must also be in the club chat; admins are let in whatever the chat says.
+ *
+ * Membership is looked up the same way as for a website session — at most once per member
+ * per ten minutes, and if Telegram can't be asked the caller is let through rather than
+ * the whole Mini App going dark during a Telegram outage. (Starting a poll, which writes
+ * to the chat itself, asks Telegram every time and fails closed.)
+ */
+export async function requireClubMember(initData: unknown): Promise<TelegramInitDataUser> {
+  if (typeof initData !== "string") throw new HttpError(400, "initData is required");
+
+  const user = await verifyTelegramInitData(initData);
+  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+
+  const userId = String(user.id);
+  if (!isAdminId(userId) && !(await isStillInClubChat(userId))) {
+    throw new HttpError(403, CLUB_MEMBERS_ONLY_ERROR);
+  }
+  return user;
 }
 
 export async function requireAdmin(

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TelegramLeaderboardEntry, TelegramLeaderboards } from "@ttrpg-club/shared";
 import { apiFetch } from "../../lib/api";
 import { useTelegramApp } from "./TelegramAppContext";
+import { miniAppErrorText } from "./miniAppError";
 import { useRunOnVisible } from "./useRefetchOnVisible";
 
 const TOP_COUNT = 10;
@@ -152,7 +153,7 @@ export function TelegramLeaderboard() {
     } catch (err) {
       setState({
         status: "error",
-        message: err instanceof Error ? err.message : t("common.somethingWrong"),
+        message: miniAppErrorText(err, t),
       });
     }
   }

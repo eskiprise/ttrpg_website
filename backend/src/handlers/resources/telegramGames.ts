@@ -2,7 +2,8 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { GetCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import type { TelegramGameDetail, TelegramGameSummary, TelegramGameVoter } from "@ttrpg-club/shared";
 import { ddb, Tables } from "../../lib/dynamo.js";
-import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
+import { requireClubMember } from "../../lib/auth.js";
+import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody } from "../../lib/request.js";
 
@@ -84,8 +85,7 @@ interface GamesRequestBody {
 export async function getTelegramGamesPlayed(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const votesResult = await ddb.send(
     new QueryCommand({
@@ -119,8 +119,7 @@ export async function getTelegramGamesPlayed(event: APIGatewayProxyEventV2) {
 export async function getTelegramGamesConducted(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const pollsResult = await ddb.send(
     new QueryCommand({
@@ -143,8 +142,7 @@ export async function getTelegramGamesConducted(event: APIGatewayProxyEventV2) {
 export async function getTelegramGamesAll(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   // A Scan here is fine at hobby-club scale (dozens/hundreds of sessions total),
   // same tradeoff the website's own getClubStatistics makes over its games table.
@@ -165,8 +163,7 @@ export async function getTelegramGameVoters(event: APIGatewayProxyEventV2) {
 
   const body = parseJsonBody(event) as GamesRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const poll = (
     await ddb.send(new GetCommand({ TableName: Tables.telegramRatingPolls(), Key: { pollId } }))

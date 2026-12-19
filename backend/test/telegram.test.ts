@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACHIEVEMENTS,
+  CLUB_MEMBERS_ONLY_ERROR,
   LEVEL_THRESHOLDS,
   LEVEL_TITLES,
   type TelegramAchievementStatus,
@@ -8,11 +9,13 @@ import {
   type TelegramLeaderboardEntry,
 } from "@ttrpg-club/shared";
 import { poll, system, vote } from "./data";
-import { CLUB_CHAT_ID, call, signedInitData, useBackendFakes } from "./harness";
+import { ADMIN_ID, CLUB_CHAT_ID, call, signedInitData, useBackendFakes } from "./harness";
 
 const { db, telegram } = useBackendFakes();
 
 const ME = { id: 4242, first_name: "Олена", last_name: "Гравчиня" };
+// Everyone who opens the Mini App is in the club chat, unless a test says otherwise.
+beforeEach(() => telegram.addMember(ME.id));
 const initData = () => signedInitData(ME);
 const mini = (routeKey: string, body: Record<string, unknown> = {}, params?: Record<string, string>) =>
   call(routeKey, { params, body: { initData: initData(), ...body } });
@@ -465,6 +468,7 @@ describe("POST /telegram/polls — start a rating poll from the Mini App", () =>
 
   it("only lets members of the club chat start a poll", async () => {
     db.seed("game_systems", system(DND, "D&D"));
+    telegram.members.delete(ME.id);
     const res = await create();
     expect(res.status).toBe(403);
     expect(telegram.callsTo("sendPoll")).toEqual([]);
@@ -498,6 +502,160 @@ describe("POST /telegram/polls — start a rating poll from the Mini App", () =>
   it("answers a Mini App with no valid initData with 401", async () => {
     ready();
     expect((await call("POST /telegram/polls", { body: { initData: "x=1&hash=00", systemId: DND, sessionName: "Шахти" } })).status).toBe(401);
+  });
+});
+
+describe("the Mini App is for the club's members", () => {
+  const OUTSIDER = { id: 7777, first_name: "Стороння", last_name: "Людина" };
+  const ADMIN = { id: ADMIN_ID, first_name: "Адмін" };
+  const MINUTE = 60 * 1000;
+  const FEEDBACK = { pollId: "p1", adventureRating: 8, tableRating: 9, gmRating: 10, selfRating: 7 };
+
+  /** Every endpoint behind initData, with a request that would succeed for a member who voted on p1. */
+  const endpoints: [string, Record<string, unknown>, Record<string, string> | undefined][] = [
+    ["POST /telegram/stats", {}, undefined],
+    ["POST /telegram/feedback/eligibility", { pollId: "p1" }, undefined],
+    ["POST /telegram/feedback", FEEDBACK, undefined],
+    ["POST /telegram/feedback/mine", {}, undefined],
+    ["POST /telegram/achievements", {}, undefined],
+    ["POST /telegram/games/played", {}, undefined],
+    ["POST /telegram/games/conducted", {}, undefined],
+    ["POST /telegram/games/all", {}, undefined],
+    ["POST /telegram/games/{pollId}/voters", {}, { pollId: "p1" }],
+    ["POST /telegram/leaderboard", {}, undefined],
+  ];
+
+  /** A game that ME and the outsider both voted on, so refusing is the only thing standing between the outsider and data. */
+  function seedGame() {
+    db.seed("rating_polls", poll("p1", { createdAt: "2026-07-10T10:00:00.000Z", creatorUserId: 111, creatorFirstName: "Марія", creatorLastName: "Майстер" }));
+    db.seed("rating_votes", vote("p1", ME.id, 9), vote("p1", OUTSIDER.id, 8), vote("p1", 501, 7));
+  }
+  const ask = (user: { id: number; first_name: string; last_name?: string }, route: string, body: Record<string, unknown>, params?: Record<string, string>) =>
+    call(route, { params, body: { initData: signedInitData(user), ...body } });
+
+  /** Sets the clock; only Date is faked, so nothing else waits on a timer. */
+  function clock(start = "2026-12-01T12:00:00Z") {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(start));
+    return (afterMs: number) => vi.setSystemTime(new Date(new Date(start).getTime() + afterMs));
+  }
+
+  it.each(endpoints)("%s answers a member (so the refusals below are about the chat, nothing else)", async (route, body, params) => {
+    seedGame();
+    const res = await ask(ME, route, body, params);
+    expect(res.status).toBe(route === "POST /telegram/feedback" ? 201 : 200);
+  });
+
+  it.each(endpoints)("%s refuses someone who is not in the club chat", async (route, body, params) => {
+    seedGame();
+    const res = await ask(OUTSIDER, route, body, params);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: CLUB_MEMBERS_ONLY_ERROR }); // no games, no names, no ratings
+  });
+
+  it("stores nothing for them, even where they did vote", async () => {
+    seedGame();
+    await ask(OUTSIDER, "POST /telegram/feedback", FEEDBACK);
+    expect(db.rows("feedback")).toEqual([]);
+  });
+
+  it("shows them nothing of the club's games, voters or standings", async () => {
+    seedGame();
+    const bodies = await Promise.all(
+      endpoints.map(([route, body, params]) => ask(OUTSIDER, route, body, params).then((res) => JSON.stringify(res.body)))
+    );
+    for (const text of bodies) {
+      expect(text).not.toContain("Майстер");
+      expect(text).not.toContain("p1");
+      expect(text).not.toContain("501");
+    }
+  });
+
+  it.each(["left", "kicked"])("treats someone who is '%s' as outside", async (status) => {
+    telegram.addMember(OUTSIDER.id, status);
+    expect((await ask(OUTSIDER, "POST /telegram/games/all", {})).status).toBe(403);
+  });
+
+  it.each(["member", "administrator", "creator", "restricted"])("lets in a member who is '%s'", async (status) => {
+    telegram.addMember(OUTSIDER.id, status);
+    expect((await ask(OUTSIDER, "POST /telegram/games/all", {})).status).toBe(200);
+  });
+
+  it("lets an admin in whether or not they are in the chat, without asking Telegram", async () => {
+    seedGame();
+    expect((await ask(ADMIN, "POST /telegram/games/all", {})).status).toBe(200);
+    expect(telegram.callsTo("getChatMember")).toEqual([]);
+  });
+
+  it("does not bother Telegram about a caller whose initData is missing or forged", async () => {
+    expect((await call("POST /telegram/games/all", { body: {} })).status).toBe(400);
+    expect((await call("POST /telegram/games/all", { body: { initData: "hash=00&auth_date=1" } })).status).toBe(401);
+    expect((await call("POST /telegram/games/all", { body: { initData: 42 } })).status).toBe(400);
+    expect(telegram.calls).toEqual([]);
+  });
+
+  describe("how often Telegram is asked", () => {
+    it("once per member per ten minutes, whichever screens they open", async () => {
+      const at = clock();
+      for (const [offset, route] of [[0, "POST /telegram/stats"], [1, "POST /telegram/games/all"], [5, "POST /telegram/leaderboard"], [9, "POST /telegram/achievements"]] as const) {
+        at(offset * MINUTE);
+        expect((await mini(route)).status).toBe(200);
+      }
+      expect(telegram.callsTo("getChatMember")).toEqual([
+        { method: "getChatMember", payload: { chat_id: CLUB_CHAT_ID, user_id: ME.id } },
+      ]);
+    });
+
+    it("notices after ten minutes that they left", async () => {
+      const at = clock();
+      expect((await mini("POST /telegram/games/all")).status).toBe(200);
+
+      telegram.members.delete(ME.id);
+      at(5 * MINUTE);
+      expect((await mini("POST /telegram/games/all")).status).toBe(200); // still the remembered answer
+      at(10 * MINUTE + 1);
+      const res = await mini("POST /telegram/games/all");
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe(CLUB_MEMBERS_ONLY_ERROR);
+    });
+
+    it("lets them back in once they have rejoined and the remembered 'no' has expired", async () => {
+      const at = clock();
+      telegram.members.delete(ME.id);
+      expect((await mini("POST /telegram/games/all")).status).toBe(403);
+
+      telegram.addMember(ME.id);
+      at(10 * MINUTE + 1);
+      expect((await mini("POST /telegram/games/all")).status).toBe(200);
+    });
+
+    it("remembers each person separately", async () => {
+      seedGame();
+      expect((await mini("POST /telegram/games/all")).status).toBe(200);
+      expect((await ask(OUTSIDER, "POST /telegram/games/all", {})).status).toBe(403);
+      expect((await mini("POST /telegram/games/all")).status).toBe(200);
+    });
+  });
+
+  describe("when Telegram cannot be asked", () => {
+    it("keeps the Mini App open rather than locking everybody out, and says so in the log", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      telegram.chatMissing = true; // every Bot API call fails: a configuration fault or an outage
+
+      expect((await mini("POST /telegram/games/all")).status).toBe(200);
+      expect(log).toHaveBeenCalled();
+    });
+
+    it("but starting a poll, which posts into the chat, still asks every time and refuses", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      db.seed("game_systems", system("d1feef98-99be-492e-b522-cda9665fde93", "D&D"));
+      telegram.chatMissing = true;
+
+      const res = await mini("POST /telegram/polls", { systemId: "d1feef98-99be-492e-b522-cda9665fde93", sessionName: "Шахти #1" });
+
+      expect(res.status).toBe(502);
+      expect(db.rows("rating_polls")).toEqual([]);
+    });
   });
 });
 

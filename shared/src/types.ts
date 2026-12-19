@@ -2,6 +2,12 @@ import type { AchievementCategory, AchievementTier } from "./gamification";
 
 export type Role = "player" | "dm" | "treasurer" | "admin";
 
+/**
+ * What the API answers a Telegram user who is not in the club chat. A constant so the
+ * Mini App can recognise it and say so in its own words instead of showing it raw.
+ */
+export const CLUB_MEMBERS_ONLY_ERROR = "Only members of the club chat can use the Mini App";
+
 export const POLL_RATING_MIN = 1;
 export const POLL_RATING_MAX = 10;
 

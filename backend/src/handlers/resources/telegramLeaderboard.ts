@@ -1,7 +1,8 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import type { TelegramLeaderboardEntry, TelegramLeaderboards } from "@ttrpg-club/shared";
 import { Tables, scanAll } from "../../lib/dynamo.js";
-import { formatTelegramDisplayName, verifyTelegramInitData } from "../../lib/telegramAuth.js";
+import { requireClubMember } from "../../lib/auth.js";
+import { formatTelegramDisplayName } from "../../lib/telegramAuth.js";
 import { HttpError, json } from "../../lib/response.js";
 import { parseJsonBody } from "../../lib/request.js";
 
@@ -101,8 +102,7 @@ interface LeaderboardRequestBody {
 export async function getTelegramLeaderboard(event: APIGatewayProxyEventV2) {
   const body = parseJsonBody(event) as LeaderboardRequestBody;
   if (!body.initData) throw new HttpError(400, "initData is required");
-  const user = await verifyTelegramInitData(body.initData);
-  if (!user) throw new HttpError(401, "Invalid or expired Telegram session");
+  const user = await requireClubMember(body.initData);
 
   const [votes, polls] = await Promise.all([
     scanAll<VoteRecord>(Tables.telegramRatingVotes()),
