@@ -381,10 +381,26 @@ export interface MonthlyPlayer {
   games: MonthlyPlayerGame[];
 }
 
-export interface MonthlyPlayersResponse {
+/** Who took part in the month's games: what the treasurer's list, and the end-of-month message, are made of. */
+export interface MonthlyPlayersSummary {
   /** "YYYY-MM", Kyiv time. */
   month: string;
   /** Games that month with at least one player (a game nobody played in is left out, and so is its master). */
   gamesCount: number;
   players: MonthlyPlayer[];
+}
+
+export interface MonthlyPlayersResponse extends MonthlyPlayersSummary {
+  /** What each participant is asked to pay for the month, in hryvnias — the club's setting, also used by the end-of-month message. */
+  monthlyFee: number;
+}
+
+export interface UpdateTreasurerSettingsRequest {
+  monthlyFee: number;
+}
+
+/** Answer to "send me this month's list in Telegram". */
+export interface SendTreasurerReportResponse {
+  /** False when the bot may not write to this person: they have never opened it (pressed Start) or have blocked it. */
+  delivered: boolean;
 }

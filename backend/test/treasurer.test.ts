@@ -95,7 +95,7 @@ describe("GET /treasurer/players — the month parameter", () => {
 
   it("gives an empty month as no games and nobody", async () => {
     seedSeptember();
-    expect(await month("2025-01")).toEqual({ month: "2025-01", gamesCount: 0, players: [] });
+    expect(await month("2025-01")).toEqual({ month: "2025-01", gamesCount: 0, monthlyFee: 500, players: [] });
   });
 });
 
@@ -154,7 +154,7 @@ describe("GET /treasurer/players — who took part", () => {
   it("keeps a game that has only its game master's vote out of the count", async () => {
     db.seed("rating_polls", poll("solo", { createdAt: "2026-09-03T10:00:00.000Z", creatorUserId: 111 }));
     db.seed("rating_votes", vote("solo", 111, 9));
-    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, players: [] });
+    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [] });
   });
 
   it("shows the name a person has now: the newest vote wins", async () => {
@@ -267,7 +267,7 @@ describe("GET /treasurer/players — game masters chip in too", () => {
 
   it("leaves out a master whose game nobody played, like the game itself", async () => {
     db.seed("rating_polls", poll("empty", { createdAt: "2026-09-12T10:00:00.000Z", creatorUserId: 222, creatorFirstName: "Петро", creatorLastName: "Ведучий" }));
-    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, players: [] });
+    expect(await month("2026-09")).toEqual({ month: "2026-09", gamesCount: 0, monthlyFee: 500, players: [] });
   });
 
   it("leaves out a master whose game has only their own vote", async () => {

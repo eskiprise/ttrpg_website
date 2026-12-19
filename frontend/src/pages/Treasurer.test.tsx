@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fail, mockApi, type Handler, type MockedApi } from "../test/api";
 import { loginAs, renderApp } from "../test/render";
 
@@ -8,9 +8,10 @@ const GAME_1 = { pollId: "p1", title: "D&D: Шахти", playedAt: "2026-11-05T1
 const GAME_2 = { pollId: "p2", title: "Delta Green: Справа", playedAt: "2026-11-12T17:00:00.000Z" };
 
 /** What the API says about a month: three people, four places at two games — Petro ran the second one. */
-const playersFor = (month: string) => ({
+const playersFor = (month: string, monthlyFee = 500) => ({
   month,
   gamesCount: 2,
+  monthlyFee,
   players: [
     { telegramUserId: 502, name: "Іван Другий", games: [GAME_1] },
     { telegramUserId: 501, name: "Олена Перша", username: "olena", contact: "+380501112233", games: [GAME_1, GAME_2] },
@@ -209,7 +210,7 @@ describe("Treasurer — the list", () => {
     });
 
     it("isn't there when nobody played", async () => {
-      treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
+      treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
       await renderApp("/treasurer");
       await screen.findByText("У цьому місяці ще ніхто не грав.");
       expect(screen.queryByRole("button", { name: "Розгорнути всі ігри" })).not.toBeInTheDocument();
@@ -217,7 +218,7 @@ describe("Treasurer — the list", () => {
   });
 
   it("says when nobody played, and has nothing to copy then", async () => {
-    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
     await renderApp("/treasurer");
     expect(await screen.findByText("У цьому місяці ще ніхто не грав.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Скопіювати список" })).not.toBeInTheDocument();
@@ -281,7 +282,7 @@ describe("Treasurer — choosing the month", () => {
     expect(screen.queryByText("Олена Перша")).not.toBeInTheDocument();
     expect(screen.getByText("Завантаження…")).toBeInTheDocument();
 
-    october.resolve({ month: "2026-10", gamesCount: 1, players: [{ telegramUserId: 9, name: "Жовтнева Людина", games: [GAME_1] }] });
+    october.resolve({ month: "2026-10", gamesCount: 1, monthlyFee: 500, players: [{ telegramUserId: 9, name: "Жовтнева Людина", games: [GAME_1] }] });
     expect(await screen.findByText("Жовтнева Людина")).toBeInTheDocument();
   });
 
@@ -293,7 +294,7 @@ describe("Treasurer — choosing the month", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Попередній місяць" }));
     await userEvent.click(screen.getByRole("button", { name: "Наступний місяць" }));
-    october.resolve({ month: "2026-10", gamesCount: 1, players: [{ telegramUserId: 9, name: "Жовтнева Людина", games: [GAME_1] }] });
+    october.resolve({ month: "2026-10", gamesCount: 1, monthlyFee: 500, players: [{ telegramUserId: 9, name: "Жовтнева Людина", games: [GAME_1] }] });
 
     expect(await screen.findByText("Олена Перша")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Жовтнева Людина")).not.toBeInTheDocument());
@@ -374,68 +375,291 @@ describe("Treasurer — the sum", () => {
   });
 
   it("shows no total for a month nobody played in", async () => {
-    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, players: [] } });
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
     await renderApp("/treasurer");
     await screen.findByText("У цьому місяці ще ніхто не грав.");
     expect(screen.queryByText(/Разом зібрати/)).not.toBeInTheDocument();
   });
+});
 
-  it("remembers a changed fee for next time", async () => {
-    treasurerApi();
+describe("Treasurer — the fee lives on the server", () => {
+  const saveButton = () => screen.queryByRole("button", { name: "Зберегти" });
+  /** The club's fee as the API keeps it; a PATCH changes it, as the real one does. */
+  function feeApi(initial = 500, over: Routes = {}) {
+    let stored = initial;
+    return treasurerApi({
+      "GET /treasurer/players": ({ url }) => playersFor(url.searchParams.get("month")!, stored),
+      "PATCH /treasurer/settings": ({ body }) => {
+        stored = Math.round(body.monthlyFee * 100) / 100;
+        return { monthlyFee: stored };
+      },
+      ...over,
+    });
+  }
+  const savesOf = (api: MockedApi) => api.fetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
+
+  it("starts from the fee the club has saved, whatever it is", async () => {
+    feeApi(650);
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    expect(fee()).toHaveValue("650");
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 950 ₴");
+  });
+
+  it("offers no 'save' while the field shows what is saved", async () => {
+    feeApi();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    expect(saveButton()).not.toBeInTheDocument();
+  });
+
+  it("offers to save a changed fee, and sums with it straight away without saving it", async () => {
+    const api = feeApi();
     const user = userEvent.setup();
-    const first = await renderApp("/treasurer");
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.clear(fee());
+    await user.type(fee(), "700");
+
+    expect(saveButton()).toBeInTheDocument();
+    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 2 100 ₴");
+    expect(savesOf(api)).toHaveLength(0);
+  });
+
+  it("saves the typed fee as a number, with the treasurer's session", async () => {
+    const api = feeApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
     await user.clear(fee());
     await user.type(fee(), "700");
-    first.unmount();
 
-    await renderApp("/treasurer");
-    await screen.findByText("Олена Перша");
+    await user.click(saveButton()!);
+
+    expect(await screen.findByText("Збережено")).toBeInTheDocument();
+    expect(savesOf(api)).toHaveLength(1);
+    const [, init] = savesOf(api)[0];
+    expect(JSON.parse(String(init?.body))).toEqual({ monthlyFee: 700 });
+    expect(new Headers(init?.headers).get("authorization")).toMatch(/^Bearer /);
+    expect(saveButton()).not.toBeInTheDocument(); // nothing left to save
     expect(fee()).toHaveValue("700");
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 2 100 ₴");
   });
 
-  it("keeps a cleared field cleared, rather than putting 500 back", async () => {
-    treasurerApi();
+  it("takes a comma as the decimal sign when saving", async () => {
+    const api = feeApi();
     const user = userEvent.setup();
-    const first = await renderApp("/treasurer");
+    await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
     await user.clear(fee());
-    first.unmount();
-
-    await renderApp("/treasurer");
-    await screen.findByText("Олена Перша");
-    expect(fee()).toHaveValue("");
-    expect(amounts()).toHaveLength(0);
+    await user.type(fee(), "99,5");
+    await user.click(saveButton()!);
+    await screen.findByText("Збережено");
+    expect(JSON.parse(String(savesOf(api)[0][1]?.body))).toEqual({ monthlyFee: 99.5 });
   });
 
-  it("works even when the browser won't let the page store anything", async () => {
-    treasurerApi();
+  it("shows what the server kept, when it rounds the fee to the kopiyka", async () => {
+    feeApi(500, { "PATCH /treasurer/settings": { monthlyFee: 100 } });
     const user = userEvent.setup();
-    const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
-      if (key === "ttrpg_treasurer_monthly_fee") throw new DOMException("blocked", "SecurityError");
-      return setItem.call(this, key, value);
-    });
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-
     await user.clear(fee());
-    await user.type(fee(), "400");
-
-    expect(plain(screen.getByText(/Разом зібрати/).textContent)).toBe("Разом зібрати: 1 200 ₴");
+    await user.type(fee(), "99.999");
+    await user.click(saveButton()!);
+    await screen.findByText("Збережено");
+    expect(fee()).toHaveValue("100");
   });
 
-  it("starts from 500 when the browser won't even let the page read what it stored", async () => {
-    treasurerApi();
-    const getItem = Storage.prototype.getItem;
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
-      if (key === "ttrpg_treasurer_monthly_fee") throw new DOMException("blocked", "SecurityError");
-      return getItem.call(this, key);
-    });
+  it.each(["", "abc", "0", "-50", "1e", "  "])("does not offer to save a fee that isn't one (%j)", async (typed) => {
+    feeApi();
+    const user = userEvent.setup();
     await renderApp("/treasurer");
     await screen.findByText("Олена Перша");
-    expect(fee()).toHaveValue("500");
+    await user.clear(fee());
+    if (typed) await user.type(fee(), typed);
+    expect(saveButton()).not.toBeInTheDocument();
+  });
+
+  it("is not saved twice by a quick double click", async () => {
+    const held = deferred<object>();
+    const api = feeApi(500, { "PATCH /treasurer/settings": () => held.promise });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.clear(fee());
+    await user.type(fee(), "700");
+
+    await user.click(saveButton()!);
+    expect(await screen.findByText("Зберігаю…")).toBeInTheDocument();
+    expect(saveButton()).not.toBeInTheDocument(); // can't be pressed again while it is on its way
+    held.resolve({ monthlyFee: 700 });
+
+    await screen.findByText("Збережено");
+    expect(savesOf(api)).toHaveLength(1);
+  });
+
+  it("says so when saving fails, and keeps what was typed to try again", async () => {
+    feeApi(500, { "PATCH /treasurer/settings": () => fail(500, "Could not save") });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.clear(fee());
+    await user.type(fee(), "700");
+
+    await user.click(saveButton()!);
+
+    expect(await screen.findByText("Could not save")).toBeInTheDocument();
+    expect(fee()).toHaveValue("700");
+    expect(saveButton()).toBeInTheDocument();
+  });
+
+  it("keeps a typed fee when the treasurer moves to another month", async () => {
+    feeApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.clear(fee());
+    await user.type(fee(), "700");
+
+    await user.click(screen.getByRole("button", { name: "Попередній місяць" }));
+    await screen.findByText("жовтень 2026");
+    await screen.findByText("Олена Перша");
+
+    expect(fee()).toHaveValue("700");
+    expect(saveButton()).toBeInTheDocument();
+  });
+
+  it("keeps nothing about the fee in the browser — the server has it", async () => {
+    feeApi();
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.clear(fee());
+    await user.type(fee(), "700");
+    expect(window.localStorage.getItem("ttrpg_treasurer_monthly_fee")).toBeNull();
+  });
+});
+
+describe("Treasurer — sending the list to myself in Telegram", () => {
+  // The bot's name comes from the build's environment, which a developer's machine has and CI does not: say it here.
+  beforeEach(() => vi.stubEnv("VITE_TELEGRAM_BOT_USERNAME", "club_test_bot"));
+  afterEach(() => vi.unstubAllEnvs());
+  const send = () => screen.getByRole("button", { name: "Надіслати мені в Telegram" });
+  const postsOf = (api: MockedApi) => api.fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).includes("/treasurer/report/send-to-me"));
+
+  it("asks for the month on screen, and says it went", async () => {
+    const api = treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: true } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.click(send());
+
+    expect(await screen.findByText(/Надіслано\. Список прийшов вам у Telegram/)).toBeInTheDocument();
+    expect(postsOf(api)).toHaveLength(1);
+    expect(JSON.parse(String(postsOf(api)[0][1]?.body))).toEqual({ month: "2026-11" });
+    expect(new Headers(postsOf(api)[0][1]?.headers).get("authorization")).toMatch(/^Bearer /);
+  });
+
+  it("sends the month the treasurer has gone back to", async () => {
+    const api = treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: true } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.click(screen.getByRole("button", { name: "Попередній місяць" }));
+    await screen.findByText("жовтень 2026");
+    await screen.findByText("Олена Перша");
+
+    await user.click(send());
+
+    await screen.findByText(/Надіслано\./);
+    expect(JSON.parse(String(postsOf(api)[0][1]?.body))).toEqual({ month: "2026-10" });
+  });
+
+  it("tells a treasurer the bot can't reach to press Start, with a link to the bot", async () => {
+    treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: false } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.click(send());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Бот не може вам написати: відкрийте бота й натисніть Start");
+    expect(within(alert).getByRole("link", { name: "Відкрити бота" })).toHaveAttribute("href", "https://t.me/club_test_bot");
+    expect(screen.queryByText(/Надіслано\./)).not.toBeInTheDocument();
+  });
+
+  it("says so when Telegram did not answer", async () => {
+    treasurerApi({ "POST /treasurer/report/send-to-me": () => fail(502, "Telegram: Internal Server Error") });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.click(send());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не вдалося надіслати");
+  });
+
+  it("can't be pressed again while it is on its way", async () => {
+    const held = deferred<object>();
+    const api = treasurerApi({ "POST /treasurer/report/send-to-me": () => held.promise });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+
+    await user.click(send());
+    const busy = await screen.findByRole("button", { name: "Надсилаю…" });
+    expect(busy).toBeDisabled();
+    await user.click(busy);
+    held.resolve({ delivered: true });
+
+    await screen.findByText(/Надіслано\./);
+    expect(postsOf(api)).toHaveLength(1);
+    expect(send()).toBeEnabled(); // and can be sent again afterwards
+  });
+
+  it("forgets the last answer when the month changes", async () => {
+    treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: true } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.click(send());
+    await screen.findByText(/Надіслано\./);
+
+    await user.click(screen.getByRole("button", { name: "Попередній місяць" }));
+    await screen.findByText("жовтень 2026");
+
+    expect(screen.queryByText(/Надіслано\./)).not.toBeInTheDocument();
+  });
+
+  it("is not offered for a month nobody played in, like the copy button", async () => {
+    treasurerApi({ "GET /treasurer/players": { month: "2026-11", gamesCount: 0, monthlyFee: 500, players: [] } });
+    await renderApp("/treasurer");
+    await screen.findByText("У цьому місяці ще ніхто не грав.");
+    expect(screen.queryByRole("button", { name: "Надіслати мені в Telegram" })).not.toBeInTheDocument();
+  });
+
+  it("explains that the bot also writes by itself on the 1st, and links to it", async () => {
+    treasurerApi();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    const note = screen.getByText(/Першого числа вранці бот сам надсилає список/);
+    expect(note).toHaveTextContent("кожному, хто має роль скарбника");
+    expect(within(note).getByRole("link", { name: "Відкрити бота" })).toHaveAttribute("href", "https://t.me/club_test_bot");
+  });
+
+  it("links to no bot at all when the build has none configured, rather than to a made-up address", async () => {
+    vi.stubEnv("VITE_TELEGRAM_BOT_USERNAME", "");
+    treasurerApi({ "POST /treasurer/report/send-to-me": { delivered: false } });
+    const user = userEvent.setup();
+    await renderApp("/treasurer");
+    await screen.findByText("Олена Перша");
+    await user.click(send());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Бот не може вам написати");
+    expect(screen.queryByRole("link", { name: "Відкрити бота" })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href*="t.me/undefined"], a[href="https://t.me/"]')).toBeNull();
   });
 });
 

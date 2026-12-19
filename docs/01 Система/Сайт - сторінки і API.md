@@ -37,7 +37,9 @@ tags: [система, сайт]
 | Публічні | `GET /health`, `GET /game-systems(/:id)`, `GET /media`, `GET /game-masters(/:id)`, `GET /game-log(/:id)`, `GET /statistics` | усі (деякі відповіді різні для гостя й учасника) |
 | Вхід, заявка | `POST /auth/telegram`, `POST /signup` | усі |
 | Учасник | `GET /members`, `GET /me`, `PATCH /me/profile`, `POST /me/avatar-upload-url`, `POST /game-log/:id/comments` | сесія |
-| Скарбник | `GET /treasurer/players?month=YYYY-MM` | скарбник або адмін |
+| Скарбник | `GET /treasurer/players?month=YYYY-MM` (список і внесок) | скарбник або адмін |
+| Скарбник | `PATCH /treasurer/settings` (зберегти внесок) | скарбник або адмін |
+| Скарбник | `POST /treasurer/report/send-to-me` (надіслати собі список у Telegram) | скарбник або адмін |
 | Адмін | `/admin/*`: системи, медіа, редагування й видалення ігор, коментарі, заявки, перемикач, користувачі й ролі | адмін |
 | Mini App | `POST /telegram/stats`, `polls`, `feedback`, `feedback/eligibility`, `feedback/mine`, `games/played`, `games/conducted`, `games/all`, `games/:pollId/voters`, `leaderboard`, `achievements` | initData + членство в чаті ([[Доступи і ролі]]) |
 | Лише dev | `POST /auth/dev-login` | коли заданий `DEV_LOGIN_SECRET`; на prod маршруту немає взагалі |

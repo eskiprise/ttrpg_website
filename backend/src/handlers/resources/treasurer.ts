@@ -1,9 +1,17 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { formatGameTitle } from "@ttrpg-club/shared";
-import type { MonthlyPlayer, MonthlyPlayersResponse, User } from "@ttrpg-club/shared";
+import type {
+  MonthlyPlayer,
+  MonthlyPlayersResponse,
+  MonthlyPlayersSummary,
+  UpdateTreasurerSettingsRequest,
+  User,
+} from "@ttrpg-club/shared";
 import { Tables, scanAll } from "../../lib/dynamo.js";
 import { requireTreasurer } from "../../lib/auth.js";
+import { parseJsonBody } from "../../lib/request.js";
 import { HttpError, json } from "../../lib/response.js";
+import { getMonthlyFee, isValidFee, setMonthlyFee, MAX_MONTHLY_FEE } from "../../lib/treasurerSettings.js";
 import { fetchVotesForPoll, type PollRecord, type VoteRecord } from "./telegramGames.js";
 
 // The club lives in Kyiv, and so does "which month was that game": a poll made at 00:30
@@ -42,6 +50,14 @@ interface Who {
   username?: string | null;
 }
 
+/** "2026-09" → "2026-09"; anything else is the client's mistake. */
+export function parseMonth(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    throw new HttpError(400, "month must look like 2026-09");
+  }
+  return value;
+}
+
 /**
  * Everyone who took part in a game in a month, and in which — for the person who asks them
  * to chip in. Two ways to take part: playing (voting on the game's rating poll, as the
@@ -53,16 +69,9 @@ interface Who {
  * mistake or a test, so it brings neither a game to the count nor its master to the list.
  *
  * Unlike the public statistics this is not anonymised: it is only for the treasurer and
- * admins, and the names are the point.
+ * admins (the page, and the message the bot sends them), and the names are the point.
  */
-export async function listMonthlyPlayers(event: APIGatewayProxyEventV2) {
-  await requireTreasurer(event);
-
-  const month = event.queryStringParameters?.month;
-  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-    throw new HttpError(400, "month must look like 2026-09");
-  }
-
+export async function computeMonthlyPlayers(month: string): Promise<MonthlyPlayersSummary> {
   const allPolls = await scanAll<PollRecord>(Tables.telegramRatingPolls());
   const polls = allPolls
     .filter((poll) => kyivMonth(poll.createdAt) === month)
@@ -125,6 +134,29 @@ export async function listMonthlyPlayers(event: APIGatewayProxyEventV2) {
     })
     .sort((a, b) => a.name.localeCompare(b.name, "uk"));
 
-  const body: MonthlyPlayersResponse = { month, gamesCount, players };
+  return { month, gamesCount, players };
+}
+
+/** `GET /treasurer/players?month=YYYY-MM` — the month's participants, and the fee to ask of each. */
+export async function listMonthlyPlayers(event: APIGatewayProxyEventV2) {
+  await requireTreasurer(event);
+  const month = parseMonth(event.queryStringParameters?.month);
+
+  const [summary, monthlyFee] = await Promise.all([computeMonthlyPlayers(month), getMonthlyFee()]);
+  const body: MonthlyPlayersResponse = { ...summary, monthlyFee };
   return json(200, body);
+}
+
+/** `PATCH /treasurer/settings` — what each participant is asked to pay for a month, from now on and in the end-of-month message. */
+export async function updateTreasurerSettings(event: APIGatewayProxyEventV2) {
+  await requireTreasurer(event);
+  const { monthlyFee } = parseJsonBody(event) as Partial<UpdateTreasurerSettingsRequest>;
+  if (!isValidFee(monthlyFee)) {
+    throw new HttpError(400, `monthlyFee must be a positive number, at most ${MAX_MONTHLY_FEE}`);
+  }
+  // Kopiykas at most: 99.999 is a typo, not a price.
+  const rounded = Math.round(monthlyFee * 100) / 100;
+  if (rounded <= 0) throw new HttpError(400, "monthlyFee must be at least 0.01");
+  await setMonthlyFee(rounded);
+  return json(200, { monthlyFee: rounded });
 }

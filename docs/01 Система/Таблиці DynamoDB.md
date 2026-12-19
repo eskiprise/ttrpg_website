@@ -15,7 +15,7 @@ tags: [система, дані]
 | `game_systems` | `systemId` | API (адмін) | API (публічно) |
 | `club_media` | `mediaId` | API (адмін) | API (публічно) |
 | `game_comments` | `pollId` + `commentId` | API (учасники), видалення адміном | API |
-| `settings` | `pk` (єдиний рядок `SETTINGS`) | API (адмін: перемикач анонімізації) | API |
+| `settings` | `pk`: три окремі рядки (див. нижче) | API | API |
 | `telegram_rating_polls` | `pollId` (+ `creatorUserId-index`) | **бот** (`/rate`), API (Mini App створює опитування; адмін редагує/видаляє гру) | API, бот |
 | `telegram_rating_votes` | `pollId` + `telegramUserId` (+ `telegramUserId-index`) | **бот** (відповідь на опитування); API лише видаляє при видаленні гри | API, бот |
 | `telegram_feedback` | `pollId` + `feedbackId` | API (форма фідбеку в Mini App) | API (майстер бачить свій); **stream** → бот `notifyFeedback` |
@@ -24,6 +24,10 @@ tags: [система, дані]
 | `telegram_achievements` | `telegramUserId` + `achievementId` | **бот** | API |
 
 ## Що важливо знати
+- ✅ У `settings` три окремі рядки, а не один: `SETTINGS` (перемикач анонімізації для гостей),
+  `TREASURER` (щомісячний внесок, `monthlyFee`) і `TREASURER_REPORT` (за який місяць уже
+  надіслали повідомлення скарбникам, `sentFor`). Рядки окремі навмисно: Lambda не має права
+  `UpdateItem`, а `PutItem` замінює рядок цілком, тож спільний рядок стирав би чужі поля.
 - ✅ **Голос = наявність рядка** у `telegram_rating_votes`. Знятий голос видаляє рядок. Тому
   «хто грав» завжди відповідає поточним голосам. Натомість XP і лічильники в
   `telegram_player_level` голос, який зняли, не скасовують ([[Гейміфікація - нюанси]]).

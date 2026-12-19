@@ -39,6 +39,10 @@ Telegram (`backend/test/fake*.ts`).
 
 ## Інші репозиторії
 - `ttrpg_poll_bot`: push у `develop`/`main` оновлює 3 Lambda відповідного середовища.
+- **Розклад.** У кожному середовищі є одне правило EventBridge
+  (`aws_infra/lambda/ttrpg_club_api_*/treasurer_report_schedule.tf`): 1-го числа о 08:00 UTC
+  воно викликає API-Lambda з `{"task": "monthlyTreasurerReport"}` ([[Скарбник]]). 08:00 UTC
+  це 10:00 за Києвом узимку і 11:00 влітку. Правило створює лише `terraform apply`.
 - `aws_infra`: **без CI**. Зміни застосовує людина вручну (`terraform apply` у потрібній папці).
   Коміт у `master` робиться лише за прямою вказівкою власника.
 
